@@ -152,10 +152,10 @@ index 0000000..8e7e2ee
 +}
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/AdzanService.java b/launcher/app/src/main/java/com/gathin/tvhome/AdzanService.java
 new file mode 100644
-index 0000000..7c6d54f
+index 0000000..133784d
 --- /dev/null
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/AdzanService.java
-@@ -0,0 +1,272 @@
+@@ -0,0 +1,383 @@
 +package com.gathin.tvhome;
 +
 +import android.app.Notification;
@@ -191,6 +191,35 @@ index 0000000..7c6d54f
 +    static final String ACTION_SHOW = "com.gathin.tvhome.ADZAN_SHOW";
 +    private static final String CHANNEL = "adzan";
 +
++    /** Lama maksimal panel adzan tampil bila pemutar tidak pernah selesai (pengaman, lihat watchdog). */
++    private static final long ADZAN_MAX_MS = 6 * 60_000L;
++    private static final long WARN_MAX_MS = AdzanViews.BLINK_TOTAL_MS + 5_000L;
++
++    /**
++     * Semua jendela overlay yang pernah dipasang, lintas instance service. Sebelum memasang jendela baru,
++     * sisa jendela lama selalu dibuang, jadi jendela "Waktu ..." tidak bisa menumpuk dan menahan remote.
++     */
++    private static final java.util.List<View> OVERLAYS = new java.util.ArrayList<>();
++
++    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
++    private final Runnable watchdogAdzan = () -> {
++        log("watchdog: panel adzan ditutup paksa");
++        stopAdzan();
++    };
++    private final Runnable watchdogWarn = () -> {
++        removeWarning();
++        finishIfIdle();
++    };
++    /** TV standby: jangan tinggalkan panel atau suara sampai besok pagi. */
++    private final android.content.BroadcastReceiver screenOff = new android.content.BroadcastReceiver() {
++        @Override
++        public void onReceive(Context c, Intent i) {
++            log("layar mati: bersihkan pengingat/adzan");
++            removeWarning();
++            stopAdzan();
++        }
++    };
++
 +    private WindowManager wm;
 +    private View warnView, adzanView;
 +    private MediaPlayer player;
@@ -205,7 +234,9 @@ index 0000000..7c6d54f
 +    @Override
 +    public void onCreate() {
 +        super.onCreate();
-+        wm = getSystemService(WindowManager.class);
++        // WindowManager aplikasi: jendela tidak terikat pada satu instance service.
++        wm = getApplicationContext().getSystemService(WindowManager.class);
++        registerReceiver(screenOff, new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF));
 +        audio = getSystemService(AudioManager.class);
 +        NotificationManager nm = getSystemService(NotificationManager.class);
 +        nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Adzan", NotificationManager.IMPORTANCE_LOW));
@@ -226,7 +257,7 @@ index 0000000..7c6d54f
 +        int p = intent.getIntExtra(AdzanScheduler.EXTRA_PRAYER, 1);
 +        String name = PrayerTimes.NAMES[p];
 +        String time = PrayerTimes.hhmm(intent.getIntExtra(AdzanScheduler.EXTRA_MINUTE, 0));
-+        Log.i(AdzanScheduler.TAG, "fire " + kind + " " + name + " " + time);
++        log("fire " + kind + " " + name + " " + time);
 +        sendBroadcast(new Intent(ACTION_SHOW).setPackage(getPackageName())
 +                .putExtra(AdzanScheduler.EXTRA_KIND, kind)
 +                .putExtra("name", name).putExtra("time", time));
@@ -274,6 +305,7 @@ index 0000000..7c6d54f
 +
 +    private void showWarning(String name, String time) {
 +        removeWarning();
++        removeStaleOverlays();
 +        playAnnouncement();
 +        if (!canOverlay()) {
 +            Log.w(AdzanScheduler.TAG, "izin overlay belum ada");
@@ -285,16 +317,19 @@ index 0000000..7c6d54f
 +        WindowManager.LayoutParams lp = overlayParams(false);
 +        lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
 +        lp.y = Math.round(h * 0.06f);
-+        wm.addView(v, lp);
++        addOverlay(v, lp);
 +        warnView = v;
 +        AdzanViews.blink(v, () -> {
 +            removeWarning();
 +            finishIfIdle();
 +        });
++        handler.postDelayed(watchdogWarn, WARN_MAX_MS);
 +    }
 +
 +    private void startAdzan(String name, String time) {
 +        removeWarning();
++        stopPlayer();
++        removeStaleOverlays();
 +        if (canOverlay()) {
 +            int h = screenH();
 +            FrameLayout root = new FrameLayout(this) {
@@ -304,6 +339,8 @@ index 0000000..7c6d54f
 +                    if (e.getAction() == KeyEvent.ACTION_UP && (k == KeyEvent.KEYCODE_BACK
 +                            || k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER
 +                            || k == KeyEvent.KEYCODE_HOME)) {
++                        log("dihentikan dengan remote");
++                        removeOverlay(this);   // selalu menutup jendela ini sendiri
 +                        stopAdzan();
 +                    }
 +                    // Tombol volume tetap ke sistem; tombol lain ditahan selama adzan.
@@ -317,7 +354,7 @@ index 0000000..7c6d54f
 +            WindowManager.LayoutParams lp = overlayParams(true);
 +            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
 +            lp.height = WindowManager.LayoutParams.MATCH_PARENT;
-+            wm.addView(root, lp);
++            addOverlay(root, lp);
 +            root.requestFocus();
 +            adzanView = root;
 +        }
@@ -330,18 +367,34 @@ index 0000000..7c6d54f
 +                .setOnAudioFocusChangeListener(change -> { })
 +                .build();
 +        audio.requestAudioFocus(focus);
++        handler.removeCallbacks(watchdogAdzan);
++        handler.postDelayed(watchdogAdzan, ADZAN_MAX_MS);
 +        try {
 +            // res/raw/adzan.mp3 disediakan sendiri oleh pengguna (lihat README); tanpa file itu hanya panel yang tampil.
 +            int res = getResources().getIdentifier("adzan", "raw", getPackageName());
 +            if (res == 0) {
-+                Log.w(AdzanScheduler.TAG, "res/raw/adzan.mp3 tidak ada, adzan tanpa suara");
++                log("res/raw/adzan.mp3 tidak ada, adzan tanpa suara");
++                handler.removeCallbacks(watchdogAdzan);
++                handler.postDelayed(watchdogAdzan, 60_000L);
 +                return;
 +            }
 +            player = MediaPlayer.create(this, res, attrs, audio.generateAudioSessionId());
-+            player.setOnCompletionListener(mp -> stopAdzan());
++            player.setOnCompletionListener(mp -> {
++                log("adzan selesai");
++                stopAdzan();
++            });
++            player.setOnErrorListener((mp, what, extra) -> {
++                log("pemutar error " + what + "/" + extra);
++                stopAdzan();
++                return true;
++            });
 +            player.start();
++            // Pengaman: tutup paling lambat 20 detik setelah rekaman seharusnya selesai.
++            handler.removeCallbacks(watchdogAdzan);
++            handler.postDelayed(watchdogAdzan, Math.min(ADZAN_MAX_MS, player.getDuration() + 20_000L));
++            log("adzan diputar, durasi " + player.getDuration() / 1000 + " dtk");
 +        } catch (RuntimeException e) {
-+            Log.e(AdzanScheduler.TAG, "gagal memutar adzan", e);
++            log("gagal memutar adzan: " + e);
 +            stopAdzan();
 +        }
 +    }
@@ -361,33 +414,81 @@ index 0000000..7c6d54f
 +        return lp;
 +    }
 +
-+    private void stopAdzan() {
++    private void stopPlayer() {
 +        if (player != null) {
 +            try {
 +                player.stop();
 +            } catch (RuntimeException ignored) {
 +            }
-+            player.release();
++            try {
++                player.release();
++            } catch (RuntimeException ignored) {
++            }
 +            player = null;
 +        }
 +        if (focus != null) {
 +            audio.abandonAudioFocusRequest(focus);
 +            focus = null;
 +        }
++    }
++
++    private void stopAdzan() {
++        handler.removeCallbacks(watchdogAdzan);
++        stopPlayer();
 +        if (adzanView != null) {
-+            wm.removeView(adzanView);
++            removeOverlay(adzanView);
 +            adzanView = null;
 +        }
 +        finishIfIdle();
 +    }
 +
++    private void addOverlay(View v, WindowManager.LayoutParams lp) {
++        wm.addView(v, lp);
++        OVERLAYS.add(v);
++    }
++
++    private void removeOverlay(View v) {
++        if (!OVERLAYS.remove(v) && v.getWindowToken() == null) return;
++        try {
++            wm.removeViewImmediate(v);
++        } catch (RuntimeException e) {
++            log("jendela sudah tidak terpasang: " + e.getMessage());
++        }
++    }
++
++    /** Buang jendela sisa dari pengingat/adzan sebelumnya, apa pun penyebabnya. */
++    private void removeStaleOverlays() {
++        if (!OVERLAYS.isEmpty()) log("membersihkan " + OVERLAYS.size() + " jendela sisa");
++        for (View v : new java.util.ArrayList<>(OVERLAYS)) removeOverlay(v);
++        warnView = null;
++        adzanView = null;
++    }
++
++    /** Catatan kejadian ke logcat dan ke files/adzan-log.txt (dibatasi ~200 KB) untuk diagnosis. */
++    private void log(String msg) {
++        Log.i(AdzanScheduler.TAG, msg);
++        try {
++            java.io.File dir = getExternalFilesDir(null);
++            if (dir == null) return;
++            java.io.File f = new java.io.File(dir, "adzan-log.txt");
++            if (f.length() > 200_000) {
++                java.io.File old = new java.io.File(dir, "adzan-log.old.txt");
++                old.delete();
++                f.renameTo(old);
++            }
++            try (java.io.FileWriter w = new java.io.FileWriter(f, true)) {
++                w.write(android.text.format.DateFormat.format("yyyy-MM-dd HH:mm:ss", System.currentTimeMillis())
++                        + "  " + msg + "\n");
++            }
++        } catch (java.io.IOException ignored) {
++        }
++    }
++
 +    private void removeWarning() {
++        handler.removeCallbacks(watchdogWarn);
 +        if (warnView != null) {
 +            warnView.animate().cancel();
-+            try {
-+                wm.removeView(warnView);
-+            } catch (RuntimeException ignored) {
-+            }
++            removeOverlay(warnView);
 +            warnView = null;
 +        }
 +    }
@@ -403,8 +504,18 @@ index 0000000..7c6d54f
 +
 +    @Override
 +    public void onDestroy() {
++        try {
++            unregisterReceiver(screenOff);
++        } catch (IllegalArgumentException ignored) {
++        }
++        handler.removeCallbacksAndMessages(null);
 +        removeWarning();
-+        if (player != null || adzanView != null) stopAdzan();
++        stopPlayer();
++        if (adzanView != null) {
++            removeOverlay(adzanView);
++            adzanView = null;
++        }
++        log("service selesai");
 +        super.onDestroy();
 +    }
 +

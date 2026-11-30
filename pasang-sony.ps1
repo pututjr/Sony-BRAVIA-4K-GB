@@ -77,8 +77,26 @@ Tv 'input keyevent KEYCODE_WAKEUP' | Out-Null
 Start-Sleep 2
 
 Write-Host "1/6 Memasang APK ($(Split-Path $Apk -Leaf))..."
-& $adb -s $dev install -r $Apk
-if ($LASTEXITCODE -ne 0) { throw 'Pemasangan APK gagal. Tidak ada yang diubah.' }
+# adb menulis kegagalan ke stderr; tangkap sebagai teks biasa, bukan error PowerShell.
+function Install([string]$flags) {
+    $ErrorActionPreference = 'Continue'
+    $text = (& $adb -s $dev install $flags $Apk 2>&1 | ForEach-Object { "$_" }) -join "`n"
+    Write-Host "   $($text.Trim())"
+    return $text
+}
+$out = Install '-r'
+if ($out -match 'INSTALL_FAILED_UPDATE_INCOMPATIBLE') {
+    # APK ditandatangani kunci lain (mis. APK siap pakai vs build sendiri): hapus versi lama, lalu pasang ulang.
+    # Pengaturan kota ikut terhapus, dan diisi lagi di langkah 2 bila -Kota diberikan.
+    Write-Host '   Tanda tangan APK berbeda dengan yang terpasang: versi lama dihapus lalu dipasang ulang...'
+    Tv "pm uninstall $me" | Out-Null
+    $out = Install '-r'
+}
+if ($out -notmatch 'Success') {
+    Tv "pm enable --user 0 $stock" | Out-Null
+    Tv "cmd package set-home-activity --user 0 $stock/.MainActivity" | Out-Null
+    throw 'Pemasangan APK gagal. Launcher bawaan tetap dipakai.'
+}
 
 Write-Host '2/6 Lokasi jadwal sholat...'
 if ($Kota -or -not [double]::IsNaN($Lat)) {

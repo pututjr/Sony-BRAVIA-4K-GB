@@ -143,6 +143,9 @@ Skrip ini:
 | Pengingat tidak muncul di atas aplikasi lain | Jalankan `pasang-sony.ps1` sekali lagi |
 | Adzan terlalu pelan | Naikkan volume TV, atau atur *Volume setup* di On timer |
 | TV hitam setelah pasang ulang APK | TV masuk standby karena screensaver dihentikan paksa. Nyalakan dengan remote |
+| Layar tertahan di panel *"Waktu Maghrib"* dan remote tidak merespons | Terjadi di versi sebelum 30 Nov 2026. Pasang versi terbaru dengan `pasang-sony.ps1`: panel adzan kini selalu tertutup paling lambat 20 detik setelah adzan selesai, juga saat TV standby |
+| `signatures do not match` | APK ditandatangani kunci lain (APK siap pakai vs build sendiri). `pasang-sony.ps1` otomatis menghapus versi lama lalu memasang ulang. Pengaturan kota ikut terhapus, jadi sertakan `-Kota -Lat -Lng` |
+| Ingin melihat riwayat pengingat/adzan | `adb shell cat /sdcard/Android/data/com.gathin.tvhome/files/adzan-log.txt` |
 | Tanggal Hijriyah beda sehari | Build sendiri dengan `hijri_offset_days` = `-1` atau `1` (lihat bawah) |
 
 ## Build sendiri (opsional)
