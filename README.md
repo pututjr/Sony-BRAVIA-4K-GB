@@ -188,7 +188,7 @@ export JAVA_HOME="$LOCALAPPDATA/jdk17"
 Yang bisa diubah sebelum build:
 
 - **Rekaman adzan:** `launcher/app/src/main/res/raw/adzan.mp3`
-- **Suara pengingat:** `launcher/app/src/main/res/raw/notif_dzuhur.ogg`, `notif_ashar.ogg`, `notif_jam4.ogg` (16.00), dan `pengumuman.ogg` (Maghrib, Isya)
+- **Suara pengingat:** `launcher/app/src/main/res/raw/notif_dzuhur.ogg`, `notif_ashar.ogg`, `notif_jam4.ogg` (16.00), dan `pengumuman.ogg` (Maghrib, Isya). Buang gambar sampul MP3 saat konversi, karena TV Sony tidak bisa memutar OGG yang membawa gambar: `ffmpeg -i suara.mp3 -vn -map_metadata -1 -ac 1 -c:a libvorbis -q:a 4 notif_dzuhur.ogg`. Bila rekaman tetap tidak bisa diputar, TV memakai nada pengumuman bawaan.
 - **Kota default, dock aplikasi, dan `hijri_offset_days`:** `launcher/app/src/main/res/values/config.xml`
 
 Setelah build, `pasang-sony.ps1` otomatis memakai `glass-tv\launcher\app\build\outputs\apk\release\app-release.apk` bila file itu ada.
