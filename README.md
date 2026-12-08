@@ -148,6 +148,7 @@ Skrip ini:
 | Layar tertahan di panel *"Waktu Maghrib"* dan remote tidak merespons | Terjadi di versi sebelum 30 Nov 2026. Pasang versi terbaru dengan `pasang-sony.ps1`: panel adzan kini selalu tertutup paling lambat 20 detik setelah adzan selesai, juga saat TV standby |
 | `signatures do not match` | APK ditandatangani kunci lain (APK siap pakai vs build sendiri). `pasang-sony.ps1` otomatis menghapus versi lama lalu memasang ulang. Pengaturan kota ikut terhapus, jadi sertakan `-Kota -Lat -Lng` |
 | Ingin melihat riwayat pengingat/adzan | `adb shell cat /sdcard/Android/data/com.gathin.tvhome/files/adzan-log.txt` |
+| Ingin menguji suara pengingat sekarang (tanpa adzan) | `adb shell am broadcast -n com.gathin.tvhome/.AdzanSystemReceiver -a com.gathin.tvhome.ADZAN_TEST --es kind warn --ei prayer 1` (prayer 1 Dzuhur, 2 Ashar, 3 Maghrib, 4 Isya). Untuk pengingat pukul 16.00: `--es kind jam4` |
 | Tanggal Hijriyah beda sehari | Build sendiri dengan `hijri_offset_days` = `-1` atau `1` (lihat bawah) |
 
 ## Build sendiri (opsional)

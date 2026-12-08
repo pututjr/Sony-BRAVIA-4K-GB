@@ -1,5 +1,5 @@
 diff --git a/launcher/app/src/main/AndroidManifest.xml b/launcher/app/src/main/AndroidManifest.xml
-index a17f810..dd64e9b 100644
+index a17f810..f1f935d 100644
 --- a/launcher/app/src/main/AndroidManifest.xml
 +++ b/launcher/app/src/main/AndroidManifest.xml
 @@ -13,6 +13,14 @@
@@ -17,7 +17,7 @@ index a17f810..dd64e9b 100644
      <!-- Android 11+ package visibility: lets the launcher list the TV apps it shows as tiles, and the
           apps that declare a module card (docs/specs/card.md). -->
      <queries>
-@@ -95,6 +103,23 @@
+@@ -95,6 +103,24 @@
              </intent-filter>
          </service>
  
@@ -30,6 +30,7 @@ index a17f810..dd64e9b 100644
 +                <action android:name="android.intent.action.TIME_SET" />
 +                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
 +                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
++                <action android:name="com.gathin.tvhome.ADZAN_TEST" />
 +                <action android:name="com.gathin.tvhome.ADZAN_PREVIEW" />
 +            </intent-filter>
 +        </receiver>
@@ -562,10 +563,10 @@ index 0000000..a941c87
 +}
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/AdzanSystemReceiver.java b/launcher/app/src/main/java/com/gathin/tvhome/AdzanSystemReceiver.java
 new file mode 100644
-index 0000000..b1a3972
+index 0000000..772c9b9
 --- /dev/null
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/AdzanSystemReceiver.java
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,52 @@
 +package com.gathin.tvhome;
 +
 +import android.content.BroadcastReceiver;
@@ -582,8 +583,23 @@ index 0000000..b1a3972
 +
 +    static final String ACTION_PREVIEW = "com.gathin.tvhome.ADZAN_PREVIEW";
 +
++    /** Uji pengingat di TV: {@code am broadcast -a com.gathin.tvhome.ADZAN_TEST --es kind warn --ei prayer 1}. */
++    static final String ACTION_TEST = "com.gathin.tvhome.ADZAN_TEST";
++
 +    @Override
 +    public void onReceive(Context context, Intent intent) {
++        if (ACTION_TEST.equals(intent.getAction())) {
++            // Hanya pengingat (warn/jam4), tidak pernah adzan.
++            String kind = "jam4".equals(intent.getStringExtra("kind")) ? "jam4" : "warn";
++            int p = Math.max(1, Math.min(4, intent.getIntExtra("prayer", 1)));
++            Config cfg = Config.load(context);
++            int[] t = PrayerTimes.forDay(java.util.Calendar.getInstance(), cfg.prayerLat, cfg.prayerLng, cfg.prayerIhtiyat);
++            context.startForegroundService(new Intent(context, AdzanService.class)
++                    .putExtra(AdzanScheduler.EXTRA_KIND, kind)
++                    .putExtra(AdzanScheduler.EXTRA_PRAYER, "jam4".equals(kind) ? -1 : p)
++                    .putExtra(AdzanScheduler.EXTRA_MINUTE, "jam4".equals(kind) ? AdzanScheduler.JAM4_MINUTE : t[p]));
++            return;
++        }
 +        if (ACTION_PREVIEW.equals(intent.getAction())) {
 +            try {
 +                Config cfg = Config.load(context);
