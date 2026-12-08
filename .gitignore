@@ -1,3 +1,7 @@
 # Kode Glass TV yang di-clone saat build sendiri, dan hasil backup TV (berisi data perangkat pribadi)
 glass-tv/
 backup-sony-*/
+wp-work/
+/*.png
+/*.wav
+/glass-tv-sony.apk

@@ -98,19 +98,37 @@ if ($out -notmatch 'Success') {
     throw 'Pemasangan APK gagal. Launcher bawaan tetap dipakai.'
 }
 
-Write-Host '2/6 Lokasi jadwal sholat...'
+Write-Host '2/6 Lokasi jadwal sholat dan foto Home...'
+$files = "/sdcard/Android/data/$me/files"
+$keys = @()
 if ($Kota -or -not [double]::IsNaN($Lat)) {
     if (-not $Kota -or [double]::IsNaN($Lat) -or [double]::IsNaN($Lng)) { throw 'Isi -Kota, -Lat dan -Lng bersamaan. Contoh: -Kota Jakarta -Lat -6.2088 -Lng 106.8456' }
     $inv = [Globalization.CultureInfo]::InvariantCulture
-    $json = '{"prayer_city": "' + ($Kota -replace '"', '') + '", "prayer_lat": ' + $Lat.ToString($inv) + ', "prayer_lng": ' + $Lng.ToString($inv) + '}'
-    $tmp = Join-Path $env:TEMP 'glass-tv-config.json'
-    [IO.File]::WriteAllText($tmp, $json, (New-Object Text.UTF8Encoding $false))
-    Tv "mkdir -p /sdcard/Android/data/$me/files" | Out-Null
-    & $adb -s $dev push $tmp "/sdcard/Android/data/$me/files/config.json" | Out-Null
-    Remove-Item $tmp
+    $keys += ('"prayer_city": "' + ($Kota -replace '"', '') + '"')
+    $keys += ('"prayer_lat": ' + $Lat.ToString($inv))
+    $keys += ('"prayer_lng": ' + $Lng.ToString($inv))
     Write-Host "   $Kota ($Lat, $Lng)"
 } else {
     Write-Host '   Malang (bawaan). Pakai -Kota -Lat -Lng untuk kota lain.'
+}
+Tv "mkdir -p $files" | Out-Null
+# Foto masjid dan alam (folder wallpapers\) diputar acak di Home tiap 3 menit, menggantikan foto Bing.
+$walls = Join-Path $PSScriptRoot 'wallpapers'
+if (Test-Path "$walls\*.jpg") {
+    Tv "rm -rf $files/wallpapers" | Out-Null
+    & $adb -s $dev push $walls "$files/" | Out-Null
+    Tv "rm -f $files/wallpapers/CREDITS.md" | Out-Null
+    $keys += '"places": false'
+    $keys += '"wallpaper_minutes": 3'
+    Write-Host "   $((Get-ChildItem "$walls\*.jpg").Count) foto masjid dan alam, berganti acak tiap 3 menit"
+}
+if ($keys) {
+    $tmp = Join-Path $env:TEMP 'glass-tv-config.json'
+    $json = '{' + ($keys -join ', ') + '}'
+    try { $json | ConvertFrom-Json | Out-Null } catch { throw "config.json tidak valid: $json" }
+    [IO.File]::WriteAllText($tmp, $json, (New-Object Text.UTF8Encoding $false))
+    & $adb -s $dev push $tmp "$files/config.json" | Out-Null
+    Remove-Item $tmp
 }
 
 Write-Host '3/6 Menjalankan Glass TV untuk diuji...'

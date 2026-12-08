@@ -1795,7 +1795,7 @@ index 0000000..7c1f1f0
 +    }
 +}
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
-index 3cd391e..53c4308 100644
+index 3cd391e..f04da91 100644
 --- a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
 @@ -128,6 +128,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
@@ -1834,7 +1834,22 @@ index 3cd391e..53c4308 100644
          if (shamsi) {
              shamsiDate.setVisibility(View.VISIBLE);
              TextView date = findViewById(R.id.date);
-@@ -672,7 +680,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -553,10 +561,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+         Backdrop.update(bmp, dm.widthPixels, dm.heightPixels, placesMode ? 0xFF7A7A7A : 0, wallDecoder, handler);
+     }
+ 
+-    /** Shows the next picture from the wallpapers folder; the position survives restarts. */
++    /** Shows a random picture from the wallpapers folder, never the one on screen; the position survives restarts. */
+     private void showNextWallpaper(boolean fade) {
+         android.content.SharedPreferences prefs = getSharedPreferences("wallpaper", MODE_PRIVATE);
+-        int next = (prefs.getInt("index", -1) + 1) % wallpapers.size();
++        int n = wallpapers.size(), cur = prefs.getInt("index", -1);
++        int next = n < 2 ? 0 : (cur < 0 || cur >= n) ? new java.util.Random().nextInt(n)
++                : (cur + 1 + new java.util.Random().nextInt(n - 1)) % n;
+         prefs.edit().putInt("index", next).apply();
+         wallShownAt = android.os.SystemClock.elapsedRealtime();
+         final File file = wallpapers.get(next);
+@@ -672,7 +682,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          updateWifiLabel();
          updateInputsButton();
          startWallpaperRotation();
@@ -1843,7 +1858,17 @@ index 3cd391e..53c4308 100644
          handler.removeCallbacks(cacheClean);
          handler.postDelayed(cacheClean, CacheCleaner.IDLE_MS);
          hiddenSinceResume = false;
-@@ -1458,8 +1466,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1042,7 +1052,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+      * changes, so the words and the picture never disagree.
+      */
+     private void setPlace(File picture) {
+-        String[] about = placesMode ? PlaceWallpapers.describe(picture) : null;
++        // Places, and a theme's own pictures that come with a .txt (name, description, country).
++        String[] about = PlaceWallpapers.describe(picture);
+         String title = about != null ? titleCase(about[0]) : null;
+         String overview = about != null ? about[1] : "";
+         String country = about != null && about.length > 2 ? about[2] : "";
+@@ -1458,8 +1469,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
  
      // ---- top bar ---------------------------------------------------------------------------------
  

@@ -27,6 +27,7 @@ Repo ini kelanjutan dari [Mibox-Glass-TV](https://github.com/pututjr/Mibox-Glass
   - Dzuhur dan Ashar memakai rekaman suara khusus (`notif_dzuhur.ogg`, `notif_ashar.ogg`).
   - Maghrib dan Isya memakai nada pengumuman ala stasiun disusul suara *"waktu sholat tiba"*.
   - Pil *"5 menit lagi Ashar · 14:35"* berkedip selama 30 detik di atas aplikasi apa pun (YouTube, Netflix, siaran TV, HDMI) dan juga di screensaver.
+- **Foto masjid dan alam di Home**: 51 foto dari Wikimedia Commons (tanpa orang), diputar acak tiap 3 menit, lengkap dengan nama tempat, negara, dan keterangan singkat. Ganti atau tambah foto di folder `wallpapers/` (pasangan `NN.jpg` 1920×1080 dan `NN.txt` berisi 3 baris: nama, keterangan, negara), lalu jalankan `pasang-sony.ps1` lagi.
 - **Pengingat pukul 16.00** setiap hari: rekaman suara `notif_jam4.ogg` dan pil *"Pukul 16.00"* berkedip 30 detik, tanpa adzan.
 - **Adzan** (rekaman *Adzan Kurdi*) untuk Dzuhur, Ashar, Maghrib dan Isya. Subuh sengaja dilewati karena TV kantor belum menyala saat Subuh. Video yang sedang diputar dijeda, dan panel *"Waktu Ashar"* tampil. Tekan **OK** atau **Back** untuk menghentikan adzan.
 - **TV menyala dan mati otomatis** (misalnya 06:30–19:30) memakai *On timer* bawaan Sony.
@@ -40,6 +41,7 @@ Repo ini kelanjutan dari [Mibox-Glass-TV](https://github.com/pututjr/Mibox-Glass
 | `pasang-sony.ps1` | Memasang semuanya ke TV: unduh adb bila perlu, backup otomatis, pasang APK, atur kota, Home, screensaver, dan izin adzan |
 | `backup-sony.ps1` | Mencadangkan kondisi TV (hanya membaca). Dipanggil otomatis oleh `pasang-sony.ps1` |
 | `restore-sony.ps1` | Mengembalikan TV ke kondisi saat backup |
+| `wallpapers/` | 51 foto Home dan keterangannya, dikirim ke TV oleh `pasang-sony.ps1` |
 | `glass-tv-sony.patch` | Kode sumbernya, untuk yang ingin build sendiri (lihat bagian akhir) |
 
 ## Langkah 1 — Siapkan TV
@@ -206,4 +208,5 @@ Setelah build, `pasang-sony.ps1` otomatis memakai `glass-tv\launcher\app\build\o
 - Font Outfit berlisensi SIL OFL. Rumus posisi matahari mengikuti [PrayTimes.org](http://praytimes.org/), dengan parameter kriteria Kemenag RI.
 - Tanggal Hijriyah memakai `android.icu.util.IslamicCalendar` (Umm al-Qura) bawaan Android. Pasaran Jawa memakai patokan 17 Agustus 1945 = Jumat Legi.
 - Rekaman *Adzan Kurdi* disertakan agar bisa langsung dipakai dan disebarluaskan untuk dakwah.
+- Foto Home: Wikimedia Commons, lisensi CC BY/CC BY-SA/CC0 per foto. Fotografer dan tautan sumbernya di [wallpapers/CREDITS.md](wallpapers/CREDITS.md).
 - Patch, skrip, nada pengumuman, dan suara *"waktu sholat tiba"* berlisensi MIT, lihat [LICENSE](LICENSE).
