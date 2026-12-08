@@ -4,7 +4,7 @@ Ubah TV Sony BRAVIA (Android TV 9) menjadi papan jadwal sholat:
 
 - Screensaver jam flip besar yang terbaca dari jauh.
 - Hitung mundur ke waktu sholat berikutnya.
-- Nada pengumuman 5 menit sebelum adzan, lalu suara adzan.
+- Pengingat suara 5 menit sebelum adzan, lalu suara adzan. Pengingat suara juga berbunyi setiap pukul 16.00.
 - Home Google TV bawaan yang penuh iklan diganti launcher kaca yang ringan.
 
 **Langsung pakai:** APK sudah jadi, termasuk suara adzan. Cukup jalankan satu skrip dari PC Windows. Tidak perlu root dan tidak perlu build, sekitar 10 menit, dan bisa dikembalikan seperti semula dengan satu skrip.
@@ -24,8 +24,10 @@ Repo ini kelanjutan dari [Mibox-Glass-TV](https://github.com/pututjr/Mibox-Glass
   - Latar biru malam dengan siluet masjid. Isi layar bergeser sedikit tiap menit agar tidak burn-in.
 - **Jadwal sholat** dihitung di TV tanpa internet, dengan kriteria Kemenag: Subuh 20°, Isya 18°, Ashar Syafi'i, ihtiyat +2 menit. Kota bisa diganti saat memasang.
 - **Pengingat 5 menit sebelum adzan**:
-  - Nada pengumuman ala stasiun disusul suara *"waktu sholat tiba"*.
+  - Dzuhur dan Ashar memakai rekaman suara khusus (`notif_dzuhur.ogg`, `notif_ashar.ogg`).
+  - Maghrib dan Isya memakai nada pengumuman ala stasiun disusul suara *"waktu sholat tiba"*.
   - Pil *"5 menit lagi Ashar · 14:35"* berkedip selama 30 detik di atas aplikasi apa pun (YouTube, Netflix, siaran TV, HDMI) dan juga di screensaver.
+- **Pengingat pukul 16.00** setiap hari: rekaman suara `notif_jam4.ogg` dan pil *"Pukul 16.00"* berkedip 30 detik, tanpa adzan.
 - **Adzan** (rekaman *Adzan Kurdi*) untuk Dzuhur, Ashar, Maghrib dan Isya. Subuh sengaja dilewati karena TV kantor belum menyala saat Subuh. Video yang sedang diputar dijeda, dan panel *"Waktu Ashar"* tampil. Tekan **OK** atau **Back** untuk menghentikan adzan.
 - **TV menyala dan mati otomatis** (misalnya 06:30–19:30) memakai *On timer* bawaan Sony.
 - **Aman:** TV otomatis dicadangkan dulu. Launcher bawaan hanya dimatikan, tidak dihapus.
@@ -186,7 +188,7 @@ export JAVA_HOME="$LOCALAPPDATA/jdk17"
 Yang bisa diubah sebelum build:
 
 - **Rekaman adzan:** `launcher/app/src/main/res/raw/adzan.mp3`
-- **Nada pengingat:** `launcher/app/src/main/res/raw/pengumuman.ogg`
+- **Suara pengingat:** `launcher/app/src/main/res/raw/notif_dzuhur.ogg`, `notif_ashar.ogg`, `notif_jam4.ogg` (16.00), dan `pengumuman.ogg` (Maghrib, Isya)
 - **Kota default, dock aplikasi, dan `hijri_offset_days`:** `launcher/app/src/main/res/values/config.xml`
 
 Setelah build, `pasang-sony.ps1` otomatis memakai `glass-tv\launcher\app\build\outputs\apk\release\app-release.apk` bila file itu ada.
