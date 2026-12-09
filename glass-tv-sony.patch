@@ -765,10 +765,10 @@ index 31d8dbc..de51b68 100644
      private static final int RADIUS = 2;
      private static final int PASSES = 2;
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/ClockDream.java b/launcher/app/src/main/java/com/gathin/tvhome/ClockDream.java
-index 9f8ded9..8bac21b 100644
+index 9f8ded9..c3fadf0 100644
 --- a/launcher/app/src/main/java/com/gathin/tvhome/ClockDream.java
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/ClockDream.java
-@@ -1,146 +1,441 @@
+@@ -1,146 +1,592 @@
  package com.gathin.tvhome;
  
 -import android.graphics.Paint;
@@ -836,6 +836,23 @@ index 9f8ded9..8bac21b 100644
 +    private long targetMs;
 +    private View adzanBanner;
 +
++    // Slideshow foto: menutupi jam flip sampai jadwal_muncul_menit (bawaan 30) sebelum waktu sholat.
++    private FrameLayout slides;
++    private final android.widget.ImageView[] slideImg = new android.widget.ImageView[2];
++    private int slideFront;
++    private TextView slideName, slideDate;
++    private java.util.List<java.io.File> slidePics = new java.util.ArrayList<>();
++    private int slideIndex = -1;
++    private boolean slidesOn;
++
++    private final Runnable slideTick = new Runnable() {
++        @Override
++        public void run() {
++            nextSlide();
++            handler.postDelayed(this, slideInterval());
++        }
++    };
++
 +    private final Runnable everySecond = new Runnable() {
 +        @Override
 +        public void run() {
@@ -850,6 +867,7 @@ index 9f8ded9..8bac21b 100644
 -            moveClock();
 +            updateDay();
 +            nudge();
++            updateSlides();
 +            RemoteSettings.refreshIfDue(ClockDream.this, false);
              handler.postDelayed(this, MOVE_MS);
          }
@@ -1105,6 +1123,8 @@ index 9f8ded9..8bac21b 100644
 +        updateCountdown();
 +        content.setAlpha(0f);
 +        content.animate().alpha(1f).setDuration(1200).start();
++        buildSlides(h);
++        updateSlides();
 +        if (isDreamingStarted) flip.start();
 +    }
 +
@@ -1233,6 +1253,137 @@ index 9f8ded9..8bac21b 100644
 +                root.removeView(v);
 +                if (adzanBanner == v) adzanBanner = null;
 +            });
++        }
++    }
++
++    // ---- slideshow foto --------------------------------------------------------------------
++
++    private void buildSlides(int h) {
++        slidesOn = false;
++        slideIndex = -1;
++        slides = new FrameLayout(this);
++        slides.setBackgroundColor(0xFF000000);
++        for (int i = 0; i < 2; i++) {
++            slideImg[i] = new android.widget.ImageView(this);
++            slideImg[i].setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
++            slideImg[i].setAlpha(0f);
++            slides.addView(slideImg[i], new FrameLayout.LayoutParams(
++                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++        }
++        View shade = new View(this);
++        shade.setBackground(new android.graphics.drawable.GradientDrawable(
++                android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
++                new int[]{0x99000000, 0x33000000, 0x00000000}));
++        slides.addView(shade, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h / 3, Gravity.BOTTOM));
++
++        // Kiri bawah: nama foto. Kanan bawah: jam dan tanggal.
++        slideName = text(40, 0xE6FFFFFF, 400, 0.01f);
++        FrameLayout.LayoutParams nl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
++                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
++        nl.leftMargin = px(80);
++        nl.bottomMargin = px(72);
++        slides.addView(slideName, nl);
++        LinearLayout right = new LinearLayout(this);
++        right.setOrientation(LinearLayout.VERTICAL);
++        right.setGravity(Gravity.END);
++        android.widget.TextClock clock = new android.widget.TextClock(this);
++        clock.setFormat24Hour("HH:mm");
++        clock.setFormat12Hour("HH:mm");
++        clock.setTypeface(font);
++        clock.setFontVariationSettings("'wght' 250");
++        clock.setTextSize(TypedValue.COMPLEX_UNIT_PX, 130 * u);
++        clock.setTextColor(0xFFFFFFFF);
++        clock.setIncludeFontPadding(false);
++        right.addView(clock);
++        slideDate = text(30, 0xFFF2CD7A, 400, 0.04f);
++        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        dl.topMargin = px(10);
++        dl.gravity = Gravity.END;
++        right.addView(slideDate, dl);
++        FrameLayout.LayoutParams rl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
++                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
++        rl.rightMargin = px(80);
++        rl.bottomMargin = px(64);
++        slides.addView(right, rl);
++
++        slides.setAlpha(0f);
++        slides.setVisibility(View.GONE);
++        root.addView(slides, new FrameLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++        // Foto dari folder Drive bila ada, selain itu foto masjid dan alam bawaan.
++        slidePics = DriveWallpapers.list(this);
++        if (slidePics.isEmpty()) slidePics = cfg.wallpapers;
++    }
++
++    /** Foto atau jam flip, menurut jarak ke waktu sholat berikutnya. */
++    private void updateSlides() {
++        if (slides == null) return;
++        Calendar now = Calendar.getInstance();
++        int[] t = PrayerTimes.forDay(now, cfg.prayerLat, cfg.prayerLng, cfg.prayerIhtiyat);
++        int cur = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
++        int next = PrayerTimes.nextIndex(t, cur);
++        int before = (int) RemoteSettings.number(this, "jadwal_muncul_menit", 30, 0, 1440);
++        boolean clockTime = before >= 1440 || next >= 0 && t[next] - cur <= before && t[next] - cur >= 0;
++        boolean want = !clockTime && slidePics != null && !slidePics.isEmpty();
++        slideDate.setText((Penanggalan.hari(now) + " " + Penanggalan.pasaran(now) + "  ·  "
++                + Penanggalan.tanggal(now)).toUpperCase(Locale.ROOT));
++        if (want && !slidesOn) {
++            slidesOn = true;
++            slides.setVisibility(View.VISIBLE);
++            slides.animate().alpha(1f).setDuration(1500).start();
++            handler.removeCallbacks(slideTick);
++            if (slideIndex < 0) nextSlide();
++            handler.postDelayed(slideTick, slideInterval());
++        } else if (!want && slidesOn) {
++            slidesOn = false;
++            handler.removeCallbacks(slideTick);
++            slides.animate().alpha(0f).setDuration(1500)
++                    .withEndAction(() -> { if (!slidesOn) slides.setVisibility(View.GONE); }).start();
++        }
++    }
++
++    private long slideInterval() {
++        double min = RemoteSettings.number(this, "slideshow_menit", -1, 0.25, 1440);
++        long ms = min > 0 ? (long) (min * 60_000L) : cfg.wallpaperIntervalMs;
++        return Math.max(15_000L, ms);
++    }
++
++    private void nextSlide() {
++        if (slidePics == null || slidePics.isEmpty() || root == null) return;
++        int n = slidePics.size();
++        slideIndex = n < 2 ? 0 : slideIndex < 0 ? random.nextInt(n) : (slideIndex + 1 + random.nextInt(n - 1)) % n;
++        final java.io.File f = slidePics.get(slideIndex);
++        final int w = Math.max(1, root.getWidth()), h = Math.max(1, root.getHeight());
++        new Thread(() -> {
++            android.graphics.Bitmap b = decode(f, w, h);
++            handler.post(() -> {
++                if (b == null || slides == null) return;
++                int back = 1 - slideFront;
++                slideImg[back].setImageBitmap(b);
++                slideImg[back].animate().alpha(1f).setDuration(1500).start();
++                slideImg[slideFront].animate().alpha(0f).setDuration(1500).start();
++                slideFront = back;
++                String[] about = PlaceWallpapers.describe(f);
++                String name = about != null && about.length > 0 && about[0] != null ? about[0].trim() : "";
++                String country = about != null && about.length > 2 && about[2] != null ? about[2].trim() : "";
++                slideName.setText(country.isEmpty() ? name : name + "  ·  " + country.toUpperCase(Locale.ROOT));
++            });
++        }, "dream-slide").start();
++    }
++
++    private static android.graphics.Bitmap decode(java.io.File f, int w, int h) {
++        try {
++            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
++            o.inJustDecodeBounds = true;
++            android.graphics.BitmapFactory.decodeFile(f.getPath(), o);
++            int s = 1;
++            while (o.outWidth / (s * 2) >= w && o.outHeight / (s * 2) >= h) s *= 2;
++            o = new android.graphics.BitmapFactory.Options();
++            o.inSampleSize = s;
++            return android.graphics.BitmapFactory.decodeFile(f.getPath(), o);
++        } catch (Throwable e) {
++            return null;
 +        }
 +    }
 +

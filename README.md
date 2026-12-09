@@ -19,6 +19,7 @@ Repo ini kelanjutan dari [Mibox-Glass-TV](https://github.com/pututjr/Mibox-Glass
 
 ## Fitur
 
+- **Screensaver slideshow**: di luar waktu sholat, screensaver menampilkan foto Home (folder Drive atau foto bawaan) dengan jam dan tanggal di pojok kanan bawah. Jam flip dan jadwal sholat baru muncul **30 menit sebelum waktu sholat** sampai adzan (atur lewat `jadwal_muncul_menit` di Sheet pengaturan; berlaku untuk Home dan screensaver).
 - **Screensaver jadwal sholat**:
   - Kota, hari + pasaran Jawa (mis. *Selasa Legi*), dan tanggal Hijriyah.
   - Jam flip besar `HH:MM:SS` yang angkanya membalik tiap detik.
@@ -36,7 +37,7 @@ Repo ini kelanjutan dari [Mibox-Glass-TV](https://github.com/pututjr/Mibox-Glass
   | Pengaturan | Contoh | Arti |
   | --- | --- | --- |
   | `slideshow_menit` | `2` | Lama tiap foto di Home (menit, boleh `0.5`) |
-  | `jadwal_muncul_menit` | `30` | Jadwal sholat muncul sekian menit sebelum waktu sholat; `1440` = selalu |
+  | `jadwal_muncul_menit` | `30` | Jadwal sholat (di Home) dan jam flip (di screensaver) muncul sekian menit sebelum waktu sholat; selebihnya slideshow foto. `1440` = selalu |
   | `pengingat_5_menit` | `ya` | Pengingat 5 menit sebelum sholat (`ya`/`tidak`) |
   | `adzan` | `ya` | Adzan saat waktu sholat (`ya`/`tidak`) |
   | `pengingat_jam_4` | `ya` | Pengingat pukul 16.00 (`ya`/`tidak`) |
