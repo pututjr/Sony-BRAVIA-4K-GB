@@ -812,10 +812,10 @@ index 31d8dbc..de51b68 100644
      private static final int RADIUS = 2;
      private static final int PASSES = 2;
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/ClockDream.java b/launcher/app/src/main/java/com/gathin/tvhome/ClockDream.java
-index 9f8ded9..a16d95c 100644
+index 9f8ded9..a1ebcf7 100644
 --- a/launcher/app/src/main/java/com/gathin/tvhome/ClockDream.java
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/ClockDream.java
-@@ -1,146 +1,602 @@
+@@ -1,146 +1,629 @@
  package com.gathin.tvhome;
  
 -import android.graphics.Paint;
@@ -888,7 +888,7 @@ index 9f8ded9..a16d95c 100644
 +    private final android.widget.ImageView[] slideImg = new android.widget.ImageView[2];
 +    private int slideFront;
 +    private TextView slideName, slideDate;
-+    private View slideRight;
++    private View slideRight, slideWipe;
 +    private TickerView ticker;
 +    private java.util.List<java.io.File> slidePics = new java.util.ArrayList<>();
 +    private int slideIndex = -1;
@@ -916,6 +916,7 @@ index 9f8ded9..a16d95c 100644
 -            moveClock();
 +            updateDay();
 +            nudge();
++            refreshSlidePictures();
 +            updateSlides();
 +            RemoteSettings.refreshIfDue(ClockDream.this, false);
              handler.postDelayed(this, MOVE_MS);
@@ -969,12 +970,6 @@ index 9f8ded9..a16d95c 100644
          });
 +        registerReceiver(adzanReceiver, new IntentFilter(AdzanService.ACTION_SHOW));
 +        AdzanScheduler.scheduleNext(this);
-+    }
-+
-+    // ---- tata letak ------------------------------------------------------------------------
-+
-+    private int px(float design) {
-+        return Math.round(design * u);
      }
  
 -    /** Lays the clock out for a screen {@code height} pixels tall. */
@@ -998,6 +993,12 @@ index 9f8ded9..a16d95c 100644
 -        // The date's capitals start 16.5 units under the digits' baseline.
 -        LinearLayout.LayoutParams dateRow = (LinearLayout.LayoutParams) date.getLayoutParams();
 -        dateRow.topMargin = Math.round(16.5f * u - time.getPaint().getFontMetrics().descent - capInset(date, "O"));
++    // ---- tata letak ------------------------------------------------------------------------
++
++    private int px(float design) {
++        return Math.round(design * u);
++    }
++
 +    private TextView text(float size, int color, int weight, float spacing) {
 +        TextView t = new TextView(this);
 +        t.setTypeface(font);
@@ -1319,6 +1320,8 @@ index 9f8ded9..a16d95c 100644
 +            slides.addView(slideImg[i], new FrameLayout.LayoutParams(
 +                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 +        }
++        slideWipe = DarkWipe.make(this);
++        slides.addView(slideWipe, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 2 * h));
 +        View shade = new View(this);
 +        shade.setBackground(new android.graphics.drawable.GradientDrawable(
 +                android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
@@ -1366,7 +1369,23 @@ index 9f8ded9..a16d95c 100644
 +        root.addView(ticker, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(66), Gravity.BOTTOM));
 +        // Foto dari folder Drive bila ada, selain itu foto masjid dan alam bawaan.
 +        slidePics = DriveWallpapers.list(this);
++        slideVersion = DriveWallpapers.version(this);
 +        if (slidePics.isEmpty()) slidePics = cfg.wallpapers;
++    }
++
++    private long slideVersion = -1;
++
++    /** Cek folder Drive juga saat screensaver tampil; foto baru langsung ikut slideshow. */
++    private void refreshSlidePictures() {
++        if (slides == null) return;
++        if (slideVersion != DriveWallpapers.version(this)) {
++            slideVersion = DriveWallpapers.version(this);
++            java.util.List<java.io.File> drive = DriveWallpapers.list(this);
++            if (!drive.isEmpty()) slidePics = drive;
++        }
++        DriveWallpapers.refreshIfDue(this, changed -> {
++            if (changed) handler.post(this::refreshSlidePictures);
++        });
 +    }
 +
 +    /** Foto atau jam flip, menurut jarak ke waktu sholat berikutnya. */
@@ -1416,15 +1435,23 @@ index 9f8ded9..a16d95c 100644
 +            android.graphics.Bitmap b = decode(f, w, h);
 +            handler.post(() -> {
 +                if (b == null || slides == null) return;
-+                int back = 1 - slideFront;
-+                slideImg[back].setImageBitmap(b);
-+                slideImg[back].animate().alpha(1f).setDuration(1500).start();
-+                slideImg[slideFront].animate().alpha(0f).setDuration(1500).start();
-+                slideFront = back;
 +                String[] about = PlaceWallpapers.describe(f);
 +                String name = about != null && about.length > 0 && about[0] != null ? about[0].trim() : "";
 +                String country = about != null && about.length > 2 && about[2] != null ? about[2].trim() : "";
-+                slideName.setText(country.isEmpty() ? name : name + "  ·  " + country.toUpperCase(Locale.ROOT));
++                final String caption = country.isEmpty() ? name : name + "  ·  " + country.toUpperCase(Locale.ROOT);
++                if (slideImg[slideFront].getDrawable() == null) {
++                    // Foto pertama: cukup muncul perlahan.
++                    slideImg[slideFront].setImageBitmap(b);
++                    slideImg[slideFront].animate().alpha(1f).setDuration(1500).start();
++                    slideName.setText(caption);
++                    return;
++                }
++                // Bayangan gelap naik dari bawah, foto ditukar di balik gelap, lalu terang lagi.
++                DarkWipe.run(slideWipe, slides.getHeight(), () -> {
++                    slideImg[slideFront].setImageBitmap(b);
++                    slideImg[slideFront].setAlpha(1f);
++                    slideName.setText(caption);
++                });
 +            });
 +        }, "dream-slide").start();
 +    }
@@ -1560,6 +1587,57 @@ index c6e55a9..e21b455 100644
      }
  
      /** Reads and parses the overlay; any problem means "no overlay", never a crash on the home screen. */
+diff --git a/launcher/app/src/main/java/com/gathin/tvhome/DarkWipe.java b/launcher/app/src/main/java/com/gathin/tvhome/DarkWipe.java
+new file mode 100644
+index 0000000..add5bd0
+--- /dev/null
++++ b/launcher/app/src/main/java/com/gathin/tvhome/DarkWipe.java
+@@ -0,0 +1,45 @@
++package com.gathin.tvhome;
++
++import android.content.Context;
++import android.graphics.drawable.GradientDrawable;
++import android.view.View;
++import android.view.animation.AccelerateDecelerateInterpolator;
++
++/**
++ * Pergantian foto: bayangan gelap naik dari bawah menutupi foto lama, foto ditukar saat layar
++ * tertutup, lalu bayangan memudar memperlihatkan foto baru. Satu View setinggi dua layar dengan tepi
++ * atas yang lembut; hanya digeser dan dipudarkan, tanpa menggambar ulang foto.
++ */
++final class DarkWipe {
++
++    private static final long RISE_MS = 1100, CLEAR_MS = 1100;
++
++    private DarkWipe() {
++    }
++
++    /** Pasang dengan lebar penuh dan tinggi 2 × tinggi layar. */
++    static View make(Context c) {
++        View v = new View(c);
++        v.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
++                new int[]{0x00000000, 0xFF000000, 0xFF000000, 0xFF000000}));
++        v.setVisibility(View.INVISIBLE);
++        return v;
++    }
++
++    static void run(View v, int screenH, Runnable swap) {
++        v.animate().cancel();
++        v.setAlpha(1f);
++        v.setTranslationY(screenH);
++        v.setVisibility(View.VISIBLE);
++        // Bagian hitam pekat mulai dari sepertiga tinggi View: di -2/3 layar, seluruh layar tertutup.
++        v.animate().translationY(-screenH * 0.67f).setDuration(RISE_MS)
++                .setInterpolator(new AccelerateDecelerateInterpolator())
++                .withEndAction(() -> {
++                    swap.run();
++                    v.animate().alpha(0f).setDuration(CLEAR_MS).withEndAction(() -> {
++                        v.setVisibility(View.INVISIBLE);
++                        v.setTranslationY(screenH);
++                    }).start();
++                }).start();
++    }
++}
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/DreamArt.java b/launcher/app/src/main/java/com/gathin/tvhome/DreamArt.java
 new file mode 100644
 index 0000000..d825996
@@ -1793,10 +1871,10 @@ index 0000000..d825996
 +}
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/DriveWallpapers.java b/launcher/app/src/main/java/com/gathin/tvhome/DriveWallpapers.java
 new file mode 100644
-index 0000000..9049fac
+index 0000000..3ab7add
 --- /dev/null
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/DriveWallpapers.java
-@@ -0,0 +1,201 @@
+@@ -0,0 +1,314 @@
 +package com.gathin.tvhome;
 +
 +import android.content.Context;
@@ -1885,7 +1963,43 @@ index 0000000..9049fac
 +    static boolean due(Context ctx, String folder) {
 +        SharedPreferences p = prefs(ctx);
 +        if (!folder.equals(p.getString("folder", ""))) return true;
-+        return System.currentTimeMillis() - p.getLong("refreshed_at", 0) >= REFRESH_MS || list(ctx).isEmpty();
++        // "cek_foto_jam" di Sheet pengaturan (0.25 sampai 48 jam), bawaan 6 jam.
++        double hours = RemoteSettings.number(ctx, "cek_foto_jam", REFRESH_MS / 3_600_000.0, 0.25, 48);
++        return System.currentTimeMillis() - p.getLong("refreshed_at", 0) >= (long) (hours * 3_600_000L)
++                || list(ctx).isEmpty();
++    }
++
++    /** Folder foto: "folder_foto" dari Sheet pengaturan, selain itu "drive_folder" di config.json. */
++    static String currentFolder(Context ctx) {
++        String v = RemoteSettings.str(ctx, "folder_foto");
++        String id = v != null ? parseId(v) : null;
++        return id != null ? id : folderId(ctx);
++    }
++
++    /** Berubah tiap kali isi folder di TV berubah: Home dan screensaver memuat ulang daftarnya. */
++    static long version(Context ctx) {
++        return prefs(ctx).getLong("changed_at", 0);
++    }
++
++    private static final java.util.concurrent.atomic.AtomicBoolean BUSY = new java.util.concurrent.atomic.AtomicBoolean();
++
++    /**
++     * Cek folder di thread latar bila sudah waktunya; dari Home maupun screensaver, tidak pernah dua
++     * sekaligus. done dijalankan di thread latar dengan hasil refresh.
++     */
++    static void refreshIfDue(Context context, java.util.function.Consumer<Boolean> done) {
++        final Context ctx = context.getApplicationContext();
++        final String folder = currentFolder(ctx);
++        if (folder == null || !due(ctx, folder) || !BUSY.compareAndSet(false, true)) return;
++        new Thread(() -> {
++            boolean changed = false;
++            try {
++                changed = refresh(ctx, folder);
++            } finally {
++                BUSY.set(false);
++            }
++            if (done != null) done.accept(changed);
++        }, "drive-wallpapers").start();
 +    }
 +
 +    /** Menyamakan isi TV dengan folder Drive. Memblokir: panggil dari thread latar. True bila ada yang berubah. */
@@ -1904,6 +2018,7 @@ index 0000000..9049fac
 +            if (remote.isEmpty() && !html.contains("flip-entry")) {
 +                // Bukan halaman folder (folder privat, atau ID salah): jangan hapus foto yang sudah ada.
 +                Log.w(TAG, "folder tidak bisa dibaca; pastikan dibagikan 'siapa saja yang punya link'");
++                backOff(ctx, folder);
 +                return false;
 +            }
 +            if (!d.isDirectory() && !d.mkdirs()) return false;
@@ -1930,14 +2045,19 @@ index 0000000..9049fac
 +                    write(jpg, img);
 +                    changed = true;
 +                }
++                // Foto portrait (juga yang sudah terunduh sebelumnya): utuh di tengah, sisi diisi buram.
++                changed |= fitPortrait(jpg);
 +                write(txt, (title + "\n\n\n").getBytes(StandardCharsets.UTF_8));
 +            }
-+            prefs(ctx).edit().putString("folder", folder)
-+                    .putLong("refreshed_at", System.currentTimeMillis()).apply();
++            SharedPreferences.Editor ed = prefs(ctx).edit().putString("folder", folder)
++                    .putLong("refreshed_at", System.currentTimeMillis());
++            if (changed) ed.putLong("changed_at", System.currentTimeMillis());
++            ed.commit();
 +            Log.i(TAG, remote.size() + " foto di folder Drive" + (changed ? ", diperbarui" : ""));
 +            return changed;
 +        } catch (Exception e) {
 +            Log.w(TAG, "gagal membaca folder Drive: " + e);
++            backOff(ctx, folder);
 +            return false;
 +        }
 +    }
@@ -1953,6 +2073,77 @@ index 0000000..9049fac
 +            start = c == ' ' || c == '-';
 +        }
 +        return out.toString();
++    }
++
++    /**
++     * Foto tegak dipotong habis oleh tampilan layar penuh. Diubah sekali menjadi gambar 16:9: foto
++     * utuh di tengah, kiri dan kanan diisi foto yang sama diperbesar, diburamkan, dan digelapkan.
++     * Hasilnya mendatar, jadi file yang sudah diubah tidak diubah lagi. True bila file diubah.
++     */
++    static boolean fitPortrait(File f) {
++        try {
++            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
++            o.inJustDecodeBounds = true;
++            android.graphics.BitmapFactory.decodeFile(f.getPath(), o);
++            if (o.outWidth <= 0 || o.outHeight <= 0 || o.outWidth >= o.outHeight * 1.15f) return false;
++            final int W = 1920, H = 1080;
++            int sample = 1;
++            while (o.outHeight / (sample * 2) >= H) sample *= 2;
++            o = new android.graphics.BitmapFactory.Options();
++            o.inSampleSize = sample;
++            android.graphics.Bitmap src = android.graphics.BitmapFactory.decodeFile(f.getPath(), o);
++            if (src == null) return false;
++            int sw = src.getWidth(), sh = src.getHeight();
++            android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(W, H, android.graphics.Bitmap.Config.ARGB_8888);
++            android.graphics.Canvas c = new android.graphics.Canvas(out);
++            android.graphics.Paint smooth = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
++            // Latar: perkecil jauh lalu perbesar lagi = buram lembut, menutupi seluruh layar.
++            float cover = Math.max(W / (float) sw, H / (float) sh);
++            // Perkecil bertahap lalu perbesar bertahap (2x tiap langkah): buram halus tanpa kotak-kotak.
++            android.graphics.Bitmap tiny = src;
++            int tw = sw, th = sh;
++            int minW = Math.max(8, Math.round(sw * cover / 40f));
++            while (tw / 2 >= minW) {
++                tw /= 2;
++                th = Math.max(1, th / 2);
++                android.graphics.Bitmap next = android.graphics.Bitmap.createScaledBitmap(tiny, tw, th, true);
++                if (tiny != src) tiny.recycle();
++                tiny = next;
++            }
++            android.graphics.Bitmap soft = tiny;
++            while (soft.getWidth() * 2 <= W) {
++                android.graphics.Bitmap next = android.graphics.Bitmap.createScaledBitmap(soft,
++                        soft.getWidth() * 2, soft.getHeight() * 2, true);
++                if (soft != tiny) soft.recycle();
++                soft = next;
++            }
++            float bw = sw * cover, bh = sh * cover;
++            c.drawBitmap(soft, null, new android.graphics.RectF((W - bw) / 2f, (H - bh) / 2f, (W + bw) / 2f, (H + bh) / 2f), smooth);
++            c.drawColor(0x73000000);
++            // Foto utuh di tengah.
++            float fit = Math.min(W / (float) sw, H / (float) sh);
++            float dw = sw * fit, dh = sh * fit;
++            c.drawBitmap(src, null, new android.graphics.RectF((W - dw) / 2f, (H - dh) / 2f, (W + dw) / 2f, (H + dh) / 2f), smooth);
++            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
++            out.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, bytes);
++            if (soft != tiny && soft != src) soft.recycle();
++            if (tiny != src) tiny.recycle();
++            src.recycle();
++            out.recycle();
++            write(f, bytes.toByteArray());
++            Log.i(TAG, "foto portrait dipaskan: " + f.getName());
++            return true;
++        } catch (Throwable e) {
++            Log.w(TAG, "foto portrait tidak bisa dipaskan: " + e);
++            return false;
++        }
++    }
++
++    /** Gagal (internet putus, folder privat): coba lagi 15 menit lagi, bukan tiap menit. */
++    private static void backOff(Context ctx, String folder) {
++        double hours = RemoteSettings.number(ctx, "cek_foto_jam", REFRESH_MS / 3_600_000.0, 0.25, 48);
++        long retryAt = System.currentTimeMillis() - (long) (hours * 3_600_000L) + 15 * 60_000L;
++        prefs(ctx).edit().putString("folder", folder).putLong("refreshed_at", retryAt).apply();
 +    }
 +
 +    private static void write(File out, byte[] data) throws Exception {
@@ -2224,10 +2415,10 @@ index 0000000..7c1f1f0
 +    }
 +}
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
-index 3cd391e..2d118c4 100644
+index 3cd391e..226ce30 100644
 --- a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
-@@ -128,6 +128,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -128,6 +128,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      private View btnInputs;
      private TextView btnWifi;
      private TextView shamsiDate;
@@ -2237,10 +2428,11 @@ index 3cd391e..2d118c4 100644
 +    private LinearLayout prayerCards;
 +    /** Pengumuman dan ucapan ulang tahun dari Sheet pengaturan, berjalan di bawah layar. */
 +    private TickerView ticker;
++    private View wipe;
      private boolean shamsi;
      private String vpnApp;
      private SpringAnimation springX, springY;
-@@ -181,6 +187,20 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -181,6 +188,19 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      /** Pictures of places are on (see PlaceWallpapers); they are dimmed behind the tiles. */
      private boolean placesMode;
      private volatile boolean placesRefreshRunning;
@@ -2248,7 +2440,6 @@ index 3cd391e..2d118c4 100644
 +    private String driveFolder;
 +    /** Foto dari Drive sedang tampil: digelapkan seperti foto tempat agar teks tetap terbaca. */
 +    private boolean driveMode;
-+    private volatile boolean driveRefreshRunning;
 +
 +    private boolean dimWall() {
 +        return placesMode || driveMode;
@@ -2309,7 +2500,7 @@ index 3cd391e..2d118c4 100644
          if (shamsi) {
              shamsiDate.setVisibility(View.VISIBLE);
              TextView date = findViewById(R.id.date);
-@@ -514,9 +551,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -514,12 +551,27 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
              wallView = new android.widget.ImageView(this);
              wallView.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
              // Photos are bright: dim them so the clock, names and tiles stay readable.
@@ -2321,8 +2512,25 @@ index 3cd391e..2d118c4 100644
 +        else wallView.clearColorFilter();
          android.graphics.Bitmap old = wallBitmap;
          wallBitmap = bmp;
-         if (fade && old != null && !reducedMotion) {
-@@ -550,13 +589,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+-        if (fade && old != null && !reducedMotion) {
++        if (fade && old != null && !reducedMotion && prayerCards != null) {
++            // Layout A: bayangan gelap naik dari bawah, foto ditukar di balik gelap, lalu terang lagi.
++            if (wipe == null) {
++                wipe = DarkWipe.make(this);
++                root.addView(wipe, root.indexOfChild(wallView) + 1, new FrameLayout.LayoutParams(
++                        ViewGroup.LayoutParams.MATCH_PARENT, 2 * getResources().getDisplayMetrics().heightPixels));
++            }
++            DarkWipe.run(wipe, getResources().getDisplayMetrics().heightPixels, () -> {
++                if (wallBitmap != bmp) return;
++                wallView.setImageBitmap(bmp);
++                if (blur != null) Backdrop.present(blur, 600);
++                else blurBackdrop(bmp);
++            });
++        } else if (fade && old != null && !reducedMotion) {
+             android.graphics.drawable.TransitionDrawable t = new android.graphics.drawable.TransitionDrawable(new android.graphics.drawable.Drawable[]{
+                     new android.graphics.drawable.BitmapDrawable(getResources(), old),
+                     new android.graphics.drawable.BitmapDrawable(getResources(), bmp)});
+@@ -550,13 +602,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      /** Hands the picture now on screen to the glass, which blurs it once, off the main thread. */
      private void blurBackdrop(android.graphics.Bitmap bmp) {
          android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
@@ -2340,7 +2548,7 @@ index 3cd391e..2d118c4 100644
          prefs.edit().putInt("index", next).apply();
          wallShownAt = android.os.SystemClock.elapsedRealtime();
          final File file = wallpapers.get(next);
-@@ -572,7 +612,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -572,7 +625,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
              // not wait for its blur: Home is held for it, and the glass catches up a moment later.
              android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
              android.graphics.Bitmap blur = firstPicture ? null
@@ -2349,7 +2557,7 @@ index 3cd391e..2d118c4 100644
              handler.post(() -> {
                  if (isDestroyed()) return;
                  setWallpaper(bmp, fade, blur);
-@@ -586,12 +626,33 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -586,12 +639,36 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          @Override
          public void run() {
              if (wallpapers.size() >= 2) showNextWallpaper(true);
@@ -2361,22 +2569,25 @@ index 3cd391e..2d118c4 100644
      /** Fetches the week's places in the background, then switches the rotation to them. */
 +    private void refreshDriveIfDue() {
 +        driveFolder = currentDriveFolder();
-+        final String folder = driveFolder;
-+        if (folder == null || driveRefreshRunning || !DriveWallpapers.due(this, folder)) return;
-+        driveRefreshRunning = true;
-+        new Thread(() -> {
-+            boolean changed = DriveWallpapers.refresh(getApplicationContext(), folder);
-+            handler.post(() -> {
-+                driveRefreshRunning = false;
-+                if (!changed || isDestroyed()) return;
-+                List<File> drive = DriveWallpapers.list(this);
-+                if (drive.isEmpty()) return;
-+                wallpapers = drive;
-+                driveMode = true;
-+                showNextWallpaper(wallBitmap != null);
-+                if (!isFinishing() && hasWindowFocus()) startWallpaperRotation();
-+            });
-+        }, "drive-wallpapers").start();
++        if (driveFolder == null) return;
++        // Foto yang diunduh screensaver saat Home di belakang: muat ulang daftarnya.
++        if (driveVersion != DriveWallpapers.version(this)) reloadDrivePictures();
++        DriveWallpapers.refreshIfDue(this, changed -> {
++            if (changed) handler.post(this::reloadDrivePictures);
++        });
++    }
++
++    private long driveVersion = -1;
++
++    private void reloadDrivePictures() {
++        driveVersion = DriveWallpapers.version(this);
++        if (isDestroyed()) return;
++        List<File> drive = DriveWallpapers.list(this);
++        if (drive.isEmpty() || drive.equals(wallpapers)) return;
++        wallpapers = drive;
++        driveMode = true;
++        showNextWallpaper(wallBitmap != null);
++        if (!isFinishing() && hasWindowFocus()) startWallpaperRotation();
 +    }
 +
      private void refreshPlacesIfDue() {
@@ -2384,7 +2595,7 @@ index 3cd391e..2d118c4 100644
          if (!placesMode || placesRefreshRunning || !PlaceWallpapers.due(this)) return;
          placesRefreshRunning = true;
          new Thread(() -> {
-@@ -619,11 +680,24 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -619,11 +696,22 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      private void startWallpaperRotation() {
          refreshPlacesIfDue();
          handler.removeCallbacks(wallTick);
@@ -2405,13 +2616,11 @@ index 3cd391e..2d118c4 100644
 +
 +    /** Folder foto: "folder_foto" dari Sheet pengaturan, selain itu dari config.json. */
 +    private String currentDriveFolder() {
-+        String v = RemoteSettings.str(this, "folder_foto");
-+        String id = v != null ? DriveWallpapers.parseId(v) : null;
-+        return id != null ? id : DriveWallpapers.folderId(this);
++        return DriveWallpapers.currentFolder(this);
      }
  
      /**
-@@ -672,7 +746,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -672,7 +760,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          updateWifiLabel();
          updateInputsButton();
          startWallpaperRotation();
@@ -2420,7 +2629,7 @@ index 3cd391e..2d118c4 100644
          handler.removeCallbacks(cacheClean);
          handler.postDelayed(cacheClean, CacheCleaner.IDLE_MS);
          hiddenSinceResume = false;
-@@ -877,10 +951,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -877,10 +965,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          // The place the picture is of, when there is one; the app's own name is the fallback for
          // the user's own wallpapers, which carry no title.
          final String label = placeName != null ? placeName : adapter.labelAt(position);
@@ -2435,7 +2644,7 @@ index 3cd391e..2d118c4 100644
          float y = heroBottom - heroShelf.getHeight();
          boolean changed = !label.contentEquals(heroName.getText());
  
-@@ -985,7 +1061,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -985,7 +1075,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
  
      /** The shelf's two lines. An empty description takes no room, so the title keeps its place. */
      private void setHeroText(String title, String where, String desc) {
@@ -2445,7 +2654,7 @@ index 3cd391e..2d118c4 100644
          heroName.setText(title);
          heroWhere.setText(where);
          heroWhere.setVisibility(where.isEmpty() ? View.GONE : View.VISIBLE);
-@@ -1042,7 +1119,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1042,7 +1133,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
       * changes, so the words and the picture never disagree.
       */
      private void setPlace(File picture) {
@@ -2455,7 +2664,7 @@ index 3cd391e..2d118c4 100644
          String title = about != null ? titleCase(about[0]) : null;
          String overview = about != null ? about[1] : "";
          String country = about != null && about.length > 2 ? about[2] : "";
-@@ -1234,7 +1312,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1234,7 +1326,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      private void showAmbient(int color) {
          if (!ambientShown) {
              setAmbient(color);
@@ -2464,7 +2673,7 @@ index 3cd391e..2d118c4 100644
                      .setUpdateListener(a -> syncGlassGlow()).start();
              ambientShown = true;
          } else if (color != ambientColor) {
-@@ -1458,8 +1536,127 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1458,8 +1550,127 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
  
      // ---- top bar ---------------------------------------------------------------------------------
  

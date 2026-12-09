@@ -19,6 +19,8 @@ Repo ini kelanjutan dari [Mibox-Glass-TV](https://github.com/pututjr/Mibox-Glass
 
 ## Fitur
 
+- **Foto portrait utuh**: foto tegak tidak dipotong. Saat diunduh, foto dipasang utuh di tengah layar dan sisi kiri-kanannya diisi versi buram dan gelap dari foto yang sama.
+- **Pergantian foto**: bayangan gelap naik dari bawah menutupi foto lama, lalu memudar memperlihatkan foto baru.
 - **Urutan foto acak tapi adil**: tiap putaran semua foto dikocok sekali, jadi tiap foto muncul tepat sekali sebelum ada yang terulang. Home dan screensaver berbagi putaran yang sama.
 - **Screensaver slideshow**: di luar waktu sholat, screensaver menampilkan foto Home (folder Drive atau foto bawaan) dengan jam dan tanggal di pojok kanan bawah. Jam flip dan jadwal sholat baru muncul **30 menit sebelum waktu sholat** sampai adzan (atur lewat `jadwal_muncul_menit` di Sheet pengaturan; berlaku untuk Home dan screensaver).
 - **Screensaver jadwal sholat**:
@@ -43,11 +45,12 @@ Repo ini kelanjutan dari [Mibox-Glass-TV](https://github.com/pututjr/Mibox-Glass
   | `adzan` | `ya` | Adzan saat waktu sholat (`ya`/`tidak`) |
   | `pengingat_jam_4` | `ya` | Pengingat pukul 16.00 (`ya`/`tidak`) |
   | `folder_foto` | link folder | Folder Drive foto Home, menggantikan `-DriveFolder` |
+  | `cek_foto_jam` | `1` | Jarak pengecekan folder foto Drive dalam jam (0.25 sampai 48, bawaan 6); dicek dari Home maupun screensaver |
   | `volume_adzan` | `30` | Volume TV (0-100) selama adzan; kosong = tidak diubah. Volume hanya dinaikkan, lalu dikembalikan setelah adzan |
   | `volume_pengingat` | `25` | Volume TV selama pengingat 5 menit dan pukul 16.00; kosong = sama dengan `volume_adzan` |
   | `pengumuman` | teks | Teks berjalan di bawah Home dan screensaver; kosong = tidak tampil |
   | `ulang_tahun` | nama | Satu baris per orang: kolom B nama, kolom C tanggal (`9 Desember` atau `09-12`). Pada harinya muncul ucapan di teks berjalan |
-- **Foto dari Google Drive** (opsional): isi satu folder Drive dengan foto, bagikan sebagai *"Siapa saja yang memiliki link"* (Pelihat), lalu pasang dengan `-DriveFolder <link folder>`. TV mengecek folder itu tiap 6 jam: foto baru ikut masuk, foto yang dihapus ikut hilang. Nama file menjadi nama foto di Home (`bromo (3).jpg` tampil sebagai *Bromo*). Tanpa login dan tanpa kunci API. Siapa pun yang punya link bisa melihat isi folder, jadi jangan isi dengan foto pribadi.
+- **Foto dari Google Drive** (opsional): isi satu folder Drive dengan foto, bagikan sebagai *"Siapa saja yang memiliki link"* (Pelihat), lalu pasang dengan `-DriveFolder <link folder>`. TV mengecek folder itu tiap 6 jam (atur dengan `cek_foto_jam` di Sheet pengaturan), dari Home maupun screensaver: foto baru ikut masuk, foto yang dihapus ikut hilang. Nama file menjadi nama foto di Home (`bromo (3).jpg` tampil sebagai *Bromo*). Tanpa login dan tanpa kunci API. Siapa pun yang punya link bisa melihat isi folder, jadi jangan isi dengan foto pribadi.
 - **Pengingat pukul 16.00** setiap hari: rekaman suara `notif_jam4.ogg` dan pil *"Pukul 16.00"* berkedip 30 detik, tanpa adzan.
 - **Adzan** (rekaman *Adzan Kurdi*) untuk Dzuhur, Ashar, Maghrib dan Isya. Subuh sengaja dilewati karena TV kantor belum menyala saat Subuh. Video yang sedang diputar dijeda, dan panel *"Waktu Ashar"* tampil. Tekan **OK** atau **Back** untuk menghentikan adzan.
 - **TV menyala dan mati otomatis** (misalnya 06:30–19:30) memakai *On timer* bawaan Sony.
