@@ -1569,6 +1569,207 @@ index 0000000..d825996
 +    }
 +
 +}
+diff --git a/launcher/app/src/main/java/com/gathin/tvhome/DriveWallpapers.java b/launcher/app/src/main/java/com/gathin/tvhome/DriveWallpapers.java
+new file mode 100644
+index 0000000..515c666
+--- /dev/null
++++ b/launcher/app/src/main/java/com/gathin/tvhome/DriveWallpapers.java
+@@ -0,0 +1,195 @@
++package com.gathin.tvhome;
++
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.util.Log;
++
++import org.json.JSONObject;
++
++import java.io.ByteArrayOutputStream;
++import java.io.File;
++import java.io.FileOutputStream;
++import java.io.InputStream;
++import java.net.HttpURLConnection;
++import java.net.URL;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.Files;
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++
++/**
++ * Foto Home dari folder Google Drive yang dibagikan "siapa saja yang punya link" ("drive_folder" di
++ * config.json, berisi link folder atau ID-nya). Tanpa akun dan tanpa kunci API: daftar file dibaca
++ * dari tampilan folder tersemat Drive, lalu tiap foto diunduh dalam ukuran layar (1920 px). Dicek
++ * ulang tiap 6 jam; foto yang dihapus dari folder ikut dihapus dari TV. Nama file (tanpa ekstensi)
++ * tampil sebagai nama foto di Home.
++ */
++final class DriveWallpapers {
++
++    private static final String TAG = "TvHome.Drive";
++    private static final String DIR = "drive-wallpapers";
++    private static final long REFRESH_MS = 6 * 60 * 60_000L;
++    private static final int MAX_PICTURES = 150;
++    private static final Pattern FOLDER_ID = Pattern.compile("(?:folders/|[?&]id=)([A-Za-z0-9_-]{10,})");
++    private static final Pattern ENTRY = Pattern.compile(
++            "id=\"entry-([A-Za-z0-9_-]{10,})\".*?class=\"flip-entry-title\">([^<]*)<", Pattern.DOTALL);
++    private static final Pattern IMAGE_NAME = Pattern.compile("(?i).*\\.(jpe?g|png|webp|heic|heif)$");
++
++    private DriveWallpapers() {
++    }
++
++    /** ID folder dari config.json, atau null bila tidak diisi. */
++    static String folderId(Context ctx) {
++        File base = Config.dir(ctx);
++        if (base == null) return null;
++        File cfg = new File(base, "config.json");
++        if (!cfg.isFile()) return null;
++        try {
++            String v = new JSONObject(new String(Files.readAllBytes(cfg.toPath()), StandardCharsets.UTF_8))
++                    .optString("drive_folder", "").trim();
++            if (v.isEmpty()) return null;
++            Matcher m = FOLDER_ID.matcher(v);
++            if (m.find()) return m.group(1);
++            return v.matches("[A-Za-z0-9_-]{10,}") ? v : null;
++        } catch (Exception e) {
++            return null;
++        }
++    }
++
++    static File dir(Context ctx) {
++        File base = Config.dir(ctx);
++        return base != null ? new File(base, DIR) : null;
++    }
++
++    /** Foto yang sudah ada di TV, urut nama. */
++    static List<File> list(Context ctx) {
++        List<File> out = new ArrayList<>();
++        File d = dir(ctx);
++        File[] files = d != null ? d.listFiles() : null;
++        if (files == null) return out;
++        for (File f : files) if (f.isFile() && f.length() > 0 && f.getName().endsWith(".jpg")) out.add(f);
++        Collections.sort(out);
++        return out;
++    }
++
++    static boolean due(Context ctx, String folder) {
++        SharedPreferences p = prefs(ctx);
++        if (!folder.equals(p.getString("folder", ""))) return true;
++        return System.currentTimeMillis() - p.getLong("refreshed_at", 0) >= REFRESH_MS || list(ctx).isEmpty();
++    }
++
++    /** Menyamakan isi TV dengan folder Drive. Memblokir: panggil dari thread latar. True bila ada yang berubah. */
++    static boolean refresh(Context ctx, String folder) {
++        File d = dir(ctx);
++        if (d == null) return false;
++        try {
++            String html = new String(get("https://drive.google.com/embeddedfolderview?id=" + folder, 4 << 20),
++                    StandardCharsets.UTF_8);
++            Map<String, String> remote = new LinkedHashMap<>();
++            Matcher m = ENTRY.matcher(html);
++            while (m.find() && remote.size() < MAX_PICTURES) {
++                String name = android.text.Html.fromHtml(m.group(2), 0).toString().trim();
++                if (IMAGE_NAME.matcher(name).matches()) remote.put(m.group(1), name);
++            }
++            if (remote.isEmpty() && !html.contains("flip-entry")) {
++                // Bukan halaman folder (folder privat, atau ID salah): jangan hapus foto yang sudah ada.
++                Log.w(TAG, "folder tidak bisa dibaca; pastikan dibagikan 'siapa saja yang punya link'");
++                return false;
++            }
++            if (!d.isDirectory() && !d.mkdirs()) return false;
++            boolean changed = false;
++            File[] local = d.listFiles();
++            if (local != null) {
++                for (File f : local) {
++                    String id = f.getName().replaceFirst("\\.(jpg|txt)$", "");
++                    if (!remote.containsKey(id)) changed |= f.delete();
++                }
++            }
++            for (Map.Entry<String, String> e : remote.entrySet()) {
++                File jpg = new File(d, e.getKey() + ".jpg");
++                File txt = new File(d, e.getKey() + ".txt");
++                String title = niceTitle(e.getValue());
++                if (!jpg.isFile() || jpg.length() == 0) {
++                    byte[] img;
++                    try {
++                        img = get("https://drive.google.com/thumbnail?id=" + e.getKey() + "&sz=w1920", 8 << 20);
++                    } catch (Exception first) {
++                        img = get("https://lh3.googleusercontent.com/d/" + e.getKey() + "=w1920", 8 << 20);
++                    }
++                    if (img.length < 2000) continue;
++                    write(jpg, img);
++                    changed = true;
++                }
++                write(txt, (title + "\n\n\n").getBytes(StandardCharsets.UTF_8));
++            }
++            prefs(ctx).edit().putString("folder", folder)
++                    .putLong("refreshed_at", System.currentTimeMillis()).apply();
++            Log.i(TAG, remote.size() + " foto di folder Drive" + (changed ? ", diperbarui" : ""));
++            return changed;
++        } catch (Exception e) {
++            Log.w(TAG, "gagal membaca folder Drive: " + e);
++            return false;
++        }
++    }
++
++    /** "bromo (3).JPG" menjadi "Bromo": tanpa ekstensi, nomor urut, garis bawah, dan berhuruf kapital di awal kata. */
++    static String niceTitle(String fileName) {
++        String t = fileName.replaceFirst("\\.[^.]+$", "").replace('_', ' ')
++                .replaceFirst("\\s*[\\(\\[]\\d+[\\)\\]]\\s*$", "").replaceFirst("[\\s-]+\\d+$", "").trim();
++        StringBuilder out = new StringBuilder(t.length());
++        boolean start = true;
++        for (char c : t.toCharArray()) {
++            out.append(start ? Character.toUpperCase(c) : c);
++            start = c == ' ' || c == '-';
++        }
++        return out.toString();
++    }
++
++    private static void write(File out, byte[] data) throws Exception {
++        File tmp = new File(out.getPath() + ".part");
++        try (FileOutputStream os = new FileOutputStream(tmp)) {
++            os.write(data);
++        }
++        if (!tmp.renameTo(out)) throw new IllegalStateException("rename " + out);
++    }
++
++    private static byte[] get(String url, int maxBytes) throws Exception {
++        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
++        c.setConnectTimeout(15000);
++        c.setReadTimeout(30000);
++        c.setInstanceFollowRedirects(true);
++        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 9; TV) AppleWebKit/537.36 "
++                + "(KHTML, like Gecko) Chrome/120.0 Safari/537.36");
++        try {
++            int code = c.getResponseCode();
++            if (code / 100 == 3) {
++                // Pengalihan ke host lain (drive -> googleusercontent) tidak diikuti otomatis.
++                String next = c.getHeaderField("Location");
++                c.disconnect();
++                if (next == null) throw new IllegalStateException("HTTP " + code);
++                return get(next, maxBytes);
++            }
++            if (code != 200) throw new IllegalStateException("HTTP " + code);
++            try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
++                byte[] buf = new byte[16 * 1024];
++                int r;
++                while ((r = in.read(buf)) > 0) {
++                    out.write(buf, 0, r);
++                    if (out.size() > maxBytes) throw new IllegalStateException("response too large");
++                }
++                return out.toByteArray();
++            }
++        } finally {
++            c.disconnect();
++        }
++    }
++
++    private static SharedPreferences prefs(Context ctx) {
++        return ctx.getSharedPreferences("drive_wallpapers", Context.MODE_PRIVATE);
++    }
++}
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/FlipClockView.java b/launcher/app/src/main/java/com/gathin/tvhome/FlipClockView.java
 new file mode 100644
 index 0000000..7c1f1f0
@@ -1795,7 +1996,7 @@ index 0000000..7c1f1f0
 +    }
 +}
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
-index 3cd391e..fb3ec97 100644
+index 3cd391e..bf7c068 100644
 --- a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
 @@ -128,6 +128,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
@@ -1809,7 +2010,23 @@ index 3cd391e..fb3ec97 100644
      private boolean shamsi;
      private String vpnApp;
      private SpringAnimation springX, springY;
-@@ -233,12 +237,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -181,6 +185,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     /** Pictures of places are on (see PlaceWallpapers); they are dimmed behind the tiles. */
+     private boolean placesMode;
+     private volatile boolean placesRefreshRunning;
++    /** Folder Google Drive untuk foto Home ("drive_folder"), null bila tidak dipakai. */
++    private String driveFolder;
++    /** Foto dari Drive sedang tampil: digelapkan seperti foto tempat agar teks tetap terbaca. */
++    private boolean driveMode;
++    private volatile boolean driveRefreshRunning;
++
++    private boolean dimWall() {
++        return placesMode || driveMode;
++    }
+     /** Refreshes the network pill when the connection changes: at boot Wi-Fi often connects after Home is shown. */
+     private final ConnectivityManager.NetworkCallback networkCallback = new ConnectivityManager.NetworkCallback() {
+         @Override
+@@ -233,12 +246,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
              updateShamsiDate();
              updateWifiLabel();
              refreshPlacesIfDue();
@@ -1824,7 +2041,23 @@ index 3cd391e..fb3ec97 100644
          super.onCreate(savedInstanceState);
          setContentView(R.layout.activity_main);
          density = getResources().getDisplayMetrics().density;
-@@ -293,6 +298,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -267,6 +281,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+         // Places only, when they are on: never the theme's own pictures, even before the first
+         // week's places have arrived.
+         if (placesMode) wallpapers = PlaceWallpapers.list(this);
++        // Foto dari folder Drive menggantikan foto tema, begitu sudah ada yang terunduh.
++        driveFolder = DriveWallpapers.folderId(this);
++        if (driveFolder != null) {
++            List<File> drive = DriveWallpapers.list(this);
++            if (!drive.isEmpty()) {
++                wallpapers = drive;
++                driveMode = true;
++            }
++        }
+         if (!wallpapers.isEmpty()) showNextWallpaper(false);
+         else if (cfg.wallpaper != null && !placesMode) setWallpaper(decodeWallpaper(cfg.wallpaper), false);
+         glass = findViewById(R.id.glass);
+@@ -293,6 +316,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          if (!cfg.showNetworkPill) btnWifi.setVisibility(View.GONE);
          shamsiDate = findViewById(R.id.shamsiDate);
          shamsi = cfg.shamsiDate;
@@ -1837,8 +2070,25 @@ index 3cd391e..fb3ec97 100644
          if (shamsi) {
              shamsiDate.setVisibility(View.VISIBLE);
              TextView date = findViewById(R.id.date);
-@@ -553,10 +564,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
-         Backdrop.update(bmp, dm.widthPixels, dm.heightPixels, placesMode ? 0xFF7A7A7A : 0, wallDecoder, handler);
+@@ -514,9 +543,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+             wallView = new android.widget.ImageView(this);
+             wallView.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+             // Photos are bright: dim them so the clock, names and tiles stay readable.
+-            if (placesMode) wallView.setColorFilter(0xFF7A7A7A, android.graphics.PorterDuff.Mode.MULTIPLY);
+             root.addView(wallView, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+         }
++        // Set every time: the Drive pictures can take over from the theme's own while Home is open.
++        if (dimWall()) wallView.setColorFilter(0xFF7A7A7A, android.graphics.PorterDuff.Mode.MULTIPLY);
++        else wallView.clearColorFilter();
+         android.graphics.Bitmap old = wallBitmap;
+         wallBitmap = bmp;
+         if (fade && old != null && !reducedMotion) {
+@@ -550,13 +581,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     /** Hands the picture now on screen to the glass, which blurs it once, off the main thread. */
+     private void blurBackdrop(android.graphics.Bitmap bmp) {
+         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+-        Backdrop.update(bmp, dm.widthPixels, dm.heightPixels, placesMode ? 0xFF7A7A7A : 0, wallDecoder, handler);
++        Backdrop.update(bmp, dm.widthPixels, dm.heightPixels, dimWall() ? 0xFF7A7A7A : 0, wallDecoder, handler);
      }
  
 -    /** Shows the next picture from the wallpapers folder; the position survives restarts. */
@@ -1852,7 +2102,44 @@ index 3cd391e..fb3ec97 100644
          prefs.edit().putInt("index", next).apply();
          wallShownAt = android.os.SystemClock.elapsedRealtime();
          final File file = wallpapers.get(next);
-@@ -672,7 +685,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -572,7 +605,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+             // not wait for its blur: Home is held for it, and the glass catches up a moment later.
+             android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+             android.graphics.Bitmap blur = firstPicture ? null
+-                    : Backdrop.blur(bmp, dm.widthPixels, dm.heightPixels, placesMode ? 0xFF7A7A7A : 0);
++                    : Backdrop.blur(bmp, dm.widthPixels, dm.heightPixels, dimWall() ? 0xFF7A7A7A : 0);
+             handler.post(() -> {
+                 if (isDestroyed()) return;
+                 setWallpaper(bmp, fade, blur);
+@@ -591,7 +624,27 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     };
+ 
+     /** Fetches the week's places in the background, then switches the rotation to them. */
++    private void refreshDriveIfDue() {
++        final String folder = driveFolder;
++        if (folder == null || driveRefreshRunning || !DriveWallpapers.due(this, folder)) return;
++        driveRefreshRunning = true;
++        new Thread(() -> {
++            boolean changed = DriveWallpapers.refresh(getApplicationContext(), folder);
++            handler.post(() -> {
++                driveRefreshRunning = false;
++                if (!changed || isDestroyed()) return;
++                List<File> drive = DriveWallpapers.list(this);
++                if (drive.isEmpty()) return;
++                wallpapers = drive;
++                driveMode = true;
++                showNextWallpaper(wallBitmap != null);
++                if (!isFinishing() && hasWindowFocus()) startWallpaperRotation();
++            });
++        }, "drive-wallpapers").start();
++    }
++
+     private void refreshPlacesIfDue() {
++        refreshDriveIfDue();
+         if (!placesMode || placesRefreshRunning || !PlaceWallpapers.due(this)) return;
+         placesRefreshRunning = true;
+         new Thread(() -> {
+@@ -672,7 +725,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          updateWifiLabel();
          updateInputsButton();
          startWallpaperRotation();
@@ -1861,7 +2148,7 @@ index 3cd391e..fb3ec97 100644
          handler.removeCallbacks(cacheClean);
          handler.postDelayed(cacheClean, CacheCleaner.IDLE_MS);
          hiddenSinceResume = false;
-@@ -877,10 +890,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -877,10 +930,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          // The place the picture is of, when there is one; the app's own name is the fallback for
          // the user's own wallpapers, which carry no title.
          final String label = placeName != null ? placeName : adapter.labelAt(position);
@@ -1876,7 +2163,7 @@ index 3cd391e..fb3ec97 100644
          float y = heroBottom - heroShelf.getHeight();
          boolean changed = !label.contentEquals(heroName.getText());
  
-@@ -985,7 +1000,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -985,7 +1040,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
  
      /** The shelf's two lines. An empty description takes no room, so the title keeps its place. */
      private void setHeroText(String title, String where, String desc) {
@@ -1886,7 +2173,7 @@ index 3cd391e..fb3ec97 100644
          heroName.setText(title);
          heroWhere.setText(where);
          heroWhere.setVisibility(where.isEmpty() ? View.GONE : View.VISIBLE);
-@@ -1042,7 +1058,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1042,7 +1098,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
       * changes, so the words and the picture never disagree.
       */
      private void setPlace(File picture) {
@@ -1896,7 +2183,7 @@ index 3cd391e..fb3ec97 100644
          String title = about != null ? titleCase(about[0]) : null;
          String overview = about != null ? about[1] : "";
          String country = about != null && about.length > 2 ? about[2] : "";
-@@ -1458,8 +1475,107 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1458,8 +1515,107 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
  
      // ---- top bar ---------------------------------------------------------------------------------
  

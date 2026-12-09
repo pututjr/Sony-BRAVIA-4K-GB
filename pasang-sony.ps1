@@ -5,12 +5,15 @@
 #
 # Pakai:  powershell -ExecutionPolicy Bypass -File pasang-sony.ps1 -TvHost 192.168.1.5
 #         powershell -ExecutionPolicy Bypass -File pasang-sony.ps1 -TvHost 192.168.1.5 -Kota Jakarta -Lat -6.2088 -Lng 106.8456
+#         powershell -ExecutionPolicy Bypass -File pasang-sony.ps1 -TvHost 192.168.1.5 -DriveFolder https://drive.google.com/drive/folders/XXXX
 # Tanpa -Kota/-Lat/-Lng, jadwal sholat memakai Malang.
+# -DriveFolder: link folder Google Drive (dibagikan "siapa saja yang punya link") berisi foto untuk Home.
 param(
     [string]$TvHost = '192.168.1.5',
     [string]$Kota = '',
     [double]$Lat = [double]::NaN,
     [double]$Lng = [double]::NaN,
+    [string]$DriveFolder = '',
     [string]$Apk = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -121,6 +124,11 @@ if (Test-Path "$walls\*.jpg") {
     $keys += '"places": false'
     $keys += '"wallpaper_minutes": 1'
     Write-Host "   $((Get-ChildItem "$walls\*.jpg").Count) foto masjid dan alam, berganti acak tiap menit"
+}
+if ($DriveFolder) {
+    # Foto dari folder Drive dicek tiap 6 jam dan menggantikan foto bawaan begitu terunduh.
+    $keys += ('"drive_folder": "' + ($DriveFolder -replace '"', '') + '"')
+    Write-Host "   Foto Home juga diambil dari folder Drive (dicek tiap 6 jam)"
 }
 if ($keys) {
     $tmp = Join-Path $env:TEMP 'glass-tv-config.json'
