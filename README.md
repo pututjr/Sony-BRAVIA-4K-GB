@@ -19,7 +19,7 @@ Repo ini kelanjutan dari [Mibox-Glass-TV](https://github.com/pututjr/Mibox-Glass
 
 ## Fitur
 
-- **Foto portrait utuh**: foto tegak tidak dipotong. Saat diunduh, foto dipasang utuh di tengah layar dan sisi kiri-kanannya diisi versi buram dan gelap dari foto yang sama.
+- **Foto selalu utuh**: foto dari Drive yang bukan 16:9 (portrait, 3:2, 4:3, atau panorama) tidak dipotong. Saat diunduh, foto dipasang utuh di tengah layar dan sisa ruangnya diisi versi buram dan gelap dari foto yang sama.
 - **Pergantian foto**: bayangan gelap naik dari bawah menutupi foto lama, lalu memudar memperlihatkan foto baru.
 - **Urutan foto acak tapi adil**: tiap putaran semua foto dikocok sekali, jadi tiap foto muncul tepat sekali sebelum ada yang terulang. Home dan screensaver berbagi putaran yang sama.
 - **Screensaver slideshow**: di luar waktu sholat, screensaver menampilkan foto Home (folder Drive atau foto bawaan) dengan jam dan tanggal di pojok kanan bawah. Jam flip dan jadwal sholat baru muncul **30 menit sebelum waktu sholat** sampai adzan (atur lewat `jadwal_muncul_menit` di Sheet pengaturan; berlaku untuk Home dan screensaver).
