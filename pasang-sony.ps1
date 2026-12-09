@@ -7,6 +7,8 @@
 #         powershell -ExecutionPolicy Bypass -File pasang-sony.ps1 -TvHost 192.168.1.5 -Kota Jakarta -Lat -6.2088 -Lng 106.8456
 #         powershell -ExecutionPolicy Bypass -File pasang-sony.ps1 -TvHost 192.168.1.5 -DriveFolder https://drive.google.com/drive/folders/XXXX
 # Tanpa -Kota/-Lat/-Lng, jadwal sholat memakai Malang.
+#         powershell -ExecutionPolicy Bypass -File pasang-sony.ps1 -TvHost 192.168.1.5 -SettingsSheet https://docs.google.com/spreadsheets/d/XXXX
+# -SettingsSheet: link Google Sheet pengaturan (lama slideshow, jadwal, pengingat, folder foto), dibaca TV tiap 15 menit.
 # -DriveFolder: link folder Google Drive (dibagikan "siapa saja yang punya link") berisi foto untuk Home.
 param(
     [string]$TvHost = '192.168.1.5',
@@ -14,6 +16,7 @@ param(
     [double]$Lat = [double]::NaN,
     [double]$Lng = [double]::NaN,
     [string]$DriveFolder = '',
+    [string]$SettingsSheet = '',
     [string]$Apk = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -132,6 +135,10 @@ if ($DriveFolder) {
     # Foto dari folder Drive dicek tiap 6 jam dan menggantikan foto bawaan begitu terunduh.
     $keys += ('"drive_folder": "' + ($DriveFolder -replace '"', '') + '"')
     Write-Host "   Foto Home juga diambil dari folder Drive (dicek tiap 6 jam)"
+}
+if ($SettingsSheet) {
+    $keys += ('"settings_sheet": "' + ($SettingsSheet -replace '"', '') + '"')
+    Write-Host "   Pengaturan dari Google Sheet (dibaca tiap 15 menit)"
 }
 if ($keys) {
     $tmp = Join-Path $env:TEMP 'glass-tv-config.json'

@@ -31,6 +31,16 @@ Repo ini kelanjutan dari [Mibox-Glass-TV](https://github.com/pututjr/Mibox-Glass
   - Pil *"5 menit lagi Ashar · 14:35"* berkedip selama 30 detik di atas aplikasi apa pun (YouTube, Netflix, siaran TV, HDMI) dan juga di screensaver.
 - **Jadwal sholat di Home**: jam besar dengan hari, pasaran, dan tanggal Hijriah. Lima kartu waktu sholat yang ringkas (kartu berikutnya berwarna emas) dan hitung mundur hanya muncul **30 menit sebelum waktu sholat sampai adzan**; selebihnya Home hanya menampilkan foto. Foto hanya sedikit digelapkan dan ikon aplikasi dibuat kecil (8 per baris) supaya foto terlihat jelas.
 - **Foto masjid dan alam di Home**: 51 foto dari Wikimedia Commons (tanpa orang), diputar acak tiap menit, lengkap dengan nama tempat dan negara. Ganti atau tambah foto di folder `wallpapers/` (pasangan `NN.jpg` 1920×1080 dan `NN.txt` berisi 3 baris: nama, keterangan, negara), lalu jalankan `pasang-sony.ps1` lagi.
+- **Pengaturan dari Google Sheet** (opsional): buat Sheet dua kolom, nama pengaturan di kolom A dan nilainya di kolom B, bagikan sebagai *"Siapa saja yang memiliki link"* (Pelihat), lalu pasang dengan `-SettingsSheet <link Sheet>`. TV membacanya tiap 15 menit selama Home atau screensaver tampil; ubah nilainya dari HP dan TV ikut tanpa dipasang ulang. Bila Sheet tidak terbaca, nilai terakhir tetap dipakai.
+
+  | Pengaturan | Contoh | Arti |
+  | --- | --- | --- |
+  | `slideshow_menit` | `2` | Lama tiap foto di Home (menit, boleh `0.5`) |
+  | `jadwal_muncul_menit` | `30` | Jadwal sholat muncul sekian menit sebelum waktu sholat; `1440` = selalu |
+  | `pengingat_5_menit` | `ya` | Pengingat 5 menit sebelum sholat (`ya`/`tidak`) |
+  | `adzan` | `ya` | Adzan saat waktu sholat (`ya`/`tidak`) |
+  | `pengingat_jam_4` | `ya` | Pengingat pukul 16.00 (`ya`/`tidak`) |
+  | `folder_foto` | link folder | Folder Drive foto Home, menggantikan `-DriveFolder` |
 - **Foto dari Google Drive** (opsional): isi satu folder Drive dengan foto, bagikan sebagai *"Siapa saja yang memiliki link"* (Pelihat), lalu pasang dengan `-DriveFolder <link folder>`. TV mengecek folder itu tiap 6 jam: foto baru ikut masuk, foto yang dihapus ikut hilang. Nama file menjadi nama foto di Home (`bromo (3).jpg` tampil sebagai *Bromo*). Tanpa login dan tanpa kunci API. Siapa pun yang punya link bisa melihat isi folder, jadi jangan isi dengan foto pribadi.
 - **Pengingat pukul 16.00** setiap hari: rekaman suara `notif_jam4.ogg` dan pil *"Pukul 16.00"* berkedip 30 detik, tanpa adzan.
 - **Adzan** (rekaman *Adzan Kurdi*) untuk Dzuhur, Ashar, Maghrib dan Isya. Subuh sengaja dilewati karena TV kantor belum menyala saat Subuh. Video yang sedang diputar dijeda, dan panel *"Waktu Ashar"* tampil. Tekan **OK** atau **Back** untuk menghentikan adzan.

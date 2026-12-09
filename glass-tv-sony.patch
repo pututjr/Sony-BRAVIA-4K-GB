@@ -71,10 +71,10 @@ index 0000000..4f75c08
 +}
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/AdzanScheduler.java b/launcher/app/src/main/java/com/gathin/tvhome/AdzanScheduler.java
 new file mode 100644
-index 0000000..535e850
+index 0000000..67e2a3b
 --- /dev/null
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/AdzanScheduler.java
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,90 @@
 +package com.gathin.tvhome;
 +
 +import android.app.AlarmManager;
@@ -107,6 +107,10 @@ index 0000000..535e850
 +        Config cfg = Config.load(context);
 +        if (!cfg.prayerTimes) return;
 +        long now = System.currentTimeMillis();
++        // Dari Sheet pengaturan (bila ada): tiap jenis bisa dimatikan.
++        boolean warnOn = RemoteSettings.flag(context, "pengingat_5_menit", true);
++        boolean adzanOn = RemoteSettings.flag(context, "adzan", true);
++        boolean jam4On = RemoteSettings.flag(context, "pengingat_jam_4", true);
 +        long bestAt = Long.MAX_VALUE;
 +        String bestKind = null;
 +        int bestPrayer = -1, bestMinute = 0;
@@ -117,6 +121,7 @@ index 0000000..535e850
 +            // p == -1: pengingat jam 4 sore.
 +            for (int p : new int[]{1, 2, 3, 4, -1}) {
 +                for (int k = 0; k < (p < 0 ? 1 : 2); k++) {
++                    if (p < 0 ? !jam4On : k == 0 ? !warnOn : !adzanOn) continue;
 +                    int minute = p < 0 ? JAM4_MINUTE : t[p] - (k == 0 ? WARN_BEFORE_MIN : 0);
 +                    Calendar at = (Calendar) day.clone();
 +                    at.set(Calendar.HOUR_OF_DAY, 0);
@@ -134,7 +139,15 @@ index 0000000..535e850
 +                }
 +            }
 +        }
-+        if (bestKind == null) return;
++        if (bestKind == null) {
++            // Semua dimatikan lewat Sheet pengaturan: buang alarm yang sudah terpasang.
++            PendingIntent old = PendingIntent.getBroadcast(context, 1,
++                    new Intent(context, AdzanReceiver.class).setAction(ACTION_FIRE),
++                    PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
++            if (old != null) context.getSystemService(AlarmManager.class).cancel(old);
++            Log.i(TAG, "pengingat dan adzan dimatikan");
++            return;
++        }
 +        Intent i = new Intent(context, AdzanReceiver.class).setAction(ACTION_FIRE)
 +                .putExtra(EXTRA_KIND, bestKind)
 +                .putExtra(EXTRA_PRAYER, bestPrayer)
@@ -752,10 +765,10 @@ index 31d8dbc..de51b68 100644
      private static final int RADIUS = 2;
      private static final int PASSES = 2;
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/ClockDream.java b/launcher/app/src/main/java/com/gathin/tvhome/ClockDream.java
-index 9f8ded9..226fc43 100644
+index 9f8ded9..8bac21b 100644
 --- a/launcher/app/src/main/java/com/gathin/tvhome/ClockDream.java
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/ClockDream.java
-@@ -1,146 +1,440 @@
+@@ -1,146 +1,441 @@
  package com.gathin.tvhome;
  
 -import android.graphics.Paint;
@@ -837,6 +850,7 @@ index 9f8ded9..226fc43 100644
 -            moveClock();
 +            updateDay();
 +            nudge();
++            RemoteSettings.refreshIfDue(ClockDream.this, false);
              handler.postDelayed(this, MOVE_MS);
          }
      };
@@ -1571,10 +1585,10 @@ index 0000000..d825996
 +}
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/DriveWallpapers.java b/launcher/app/src/main/java/com/gathin/tvhome/DriveWallpapers.java
 new file mode 100644
-index 0000000..515c666
+index 0000000..9049fac
 --- /dev/null
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/DriveWallpapers.java
-@@ -0,0 +1,195 @@
+@@ -0,0 +1,201 @@
 +package com.gathin.tvhome;
 +
 +import android.content.Context;
@@ -1629,13 +1643,19 @@ index 0000000..515c666
 +        try {
 +            String v = new JSONObject(new String(Files.readAllBytes(cfg.toPath()), StandardCharsets.UTF_8))
 +                    .optString("drive_folder", "").trim();
-+            if (v.isEmpty()) return null;
-+            Matcher m = FOLDER_ID.matcher(v);
-+            if (m.find()) return m.group(1);
-+            return v.matches("[A-Za-z0-9_-]{10,}") ? v : null;
++            return parseId(v);
 +        } catch (Exception e) {
 +            return null;
 +        }
++    }
++
++    /** ID folder dari link Drive atau ID polos; null bila tidak dikenali. */
++    static String parseId(String v) {
++        v = v == null ? "" : v.trim();
++        if (v.isEmpty()) return null;
++        Matcher m = FOLDER_ID.matcher(v);
++        if (m.find()) return m.group(1);
++        return v.matches("[A-Za-z0-9_-]{10,}") ? v : null;
 +    }
 +
 +    static File dir(Context ctx) {
@@ -1996,7 +2016,7 @@ index 0000000..7c1f1f0
 +    }
 +}
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
-index 3cd391e..4085cee 100644
+index 3cd391e..04b9958 100644
 --- a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
 @@ -128,6 +128,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
@@ -2031,7 +2051,11 @@ index 3cd391e..4085cee 100644
      /** Refreshes the network pill when the connection changes: at boot Wi-Fi often connects after Home is shown. */
      private final ConnectivityManager.NetworkCallback networkCallback = new ConnectivityManager.NetworkCallback() {
          @Override
-@@ -233,12 +251,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -230,15 +248,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     private final Runnable minuteTick = new Runnable() {
+         @Override
+         public void run() {
++            RemoteSettings.refreshIfDue(MainActivity.this, false);
              updateShamsiDate();
              updateWifiLabel();
              refreshPlacesIfDue();
@@ -2046,12 +2070,12 @@ index 3cd391e..4085cee 100644
          super.onCreate(savedInstanceState);
          setContentView(R.layout.activity_main);
          density = getResources().getDisplayMetrics().density;
-@@ -267,6 +286,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -267,6 +287,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          // Places only, when they are on: never the theme's own pictures, even before the first
          // week's places have arrived.
          if (placesMode) wallpapers = PlaceWallpapers.list(this);
 +        // Foto dari folder Drive menggantikan foto tema, begitu sudah ada yang terunduh.
-+        driveFolder = DriveWallpapers.folderId(this);
++        driveFolder = currentDriveFolder();
 +        if (driveFolder != null) {
 +            List<File> drive = DriveWallpapers.list(this);
 +            if (!drive.isEmpty()) {
@@ -2062,7 +2086,7 @@ index 3cd391e..4085cee 100644
          if (!wallpapers.isEmpty()) showNextWallpaper(false);
          else if (cfg.wallpaper != null && !placesMode) setWallpaper(decodeWallpaper(cfg.wallpaper), false);
          glass = findViewById(R.id.glass);
-@@ -293,6 +321,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -293,6 +322,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          if (!cfg.showNetworkPill) btnWifi.setVisibility(View.GONE);
          shamsiDate = findViewById(R.id.shamsiDate);
          shamsi = cfg.shamsiDate;
@@ -2075,7 +2099,7 @@ index 3cd391e..4085cee 100644
          if (shamsi) {
              shamsiDate.setVisibility(View.VISIBLE);
              TextView date = findViewById(R.id.date);
-@@ -514,9 +548,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -514,9 +549,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
              wallView = new android.widget.ImageView(this);
              wallView.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
              // Photos are bright: dim them so the clock, names and tiles stay readable.
@@ -2088,7 +2112,7 @@ index 3cd391e..4085cee 100644
          android.graphics.Bitmap old = wallBitmap;
          wallBitmap = bmp;
          if (fade && old != null && !reducedMotion) {
-@@ -550,13 +586,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -550,13 +587,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      /** Hands the picture now on screen to the glass, which blurs it once, off the main thread. */
      private void blurBackdrop(android.graphics.Bitmap bmp) {
          android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
@@ -2107,7 +2131,7 @@ index 3cd391e..4085cee 100644
          prefs.edit().putInt("index", next).apply();
          wallShownAt = android.os.SystemClock.elapsedRealtime();
          final File file = wallpapers.get(next);
-@@ -572,7 +610,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -572,7 +611,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
              // not wait for its blur: Home is held for it, and the glass catches up a moment later.
              android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
              android.graphics.Bitmap blur = firstPicture ? null
@@ -2116,11 +2140,18 @@ index 3cd391e..4085cee 100644
              handler.post(() -> {
                  if (isDestroyed()) return;
                  setWallpaper(bmp, fade, blur);
-@@ -591,7 +629,27 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -586,12 +625,33 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+         @Override
+         public void run() {
+             if (wallpapers.size() >= 2) showNextWallpaper(true);
+-            handler.postDelayed(this, wallpaperIntervalMs);
++            handler.postDelayed(this, wallInterval());
+         }
      };
  
      /** Fetches the week's places in the background, then switches the rotation to them. */
 +    private void refreshDriveIfDue() {
++        driveFolder = currentDriveFolder();
 +        final String folder = driveFolder;
 +        if (folder == null || driveRefreshRunning || !DriveWallpapers.due(this, folder)) return;
 +        driveRefreshRunning = true;
@@ -2144,7 +2175,34 @@ index 3cd391e..4085cee 100644
          if (!placesMode || placesRefreshRunning || !PlaceWallpapers.due(this)) return;
          placesRefreshRunning = true;
          new Thread(() -> {
-@@ -672,7 +730,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -619,11 +679,24 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     private void startWallpaperRotation() {
+         refreshPlacesIfDue();
+         handler.removeCallbacks(wallTick);
+-        if (wallpapers.size() < 2 || wallpaperIntervalMs <= 0) return;
++        if (wallpapers.size() < 2 || wallInterval() <= 0) return;
+         long waited = android.os.SystemClock.elapsedRealtime() - wallShownAt;
+         // A picture that fell due while you were in an app waits a few seconds: decoding, blurring
+         // and fading it the moment you come back competed with Home for the TV's slow CPU.
+-        handler.postDelayed(wallTick, Math.max(RETURN_SETTLE_MS, wallpaperIntervalMs - waited));
++        handler.postDelayed(wallTick, Math.max(RETURN_SETTLE_MS, wallInterval() - waited));
++    }
++
++    /** Lama tiap foto: "slideshow_menit" dari Sheet pengaturan, selain itu dari config.json. */
++    private long wallInterval() {
++        double min = RemoteSettings.number(this, "slideshow_menit", -1, 0.25, 1440);
++        return min > 0 ? (long) (min * 60_000L) : wallpaperIntervalMs;
++    }
++
++    /** Folder foto: "folder_foto" dari Sheet pengaturan, selain itu dari config.json. */
++    private String currentDriveFolder() {
++        String v = RemoteSettings.str(this, "folder_foto");
++        String id = v != null ? DriveWallpapers.parseId(v) : null;
++        return id != null ? id : DriveWallpapers.folderId(this);
+     }
+ 
+     /**
+@@ -672,7 +745,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          updateWifiLabel();
          updateInputsButton();
          startWallpaperRotation();
@@ -2153,7 +2211,7 @@ index 3cd391e..4085cee 100644
          handler.removeCallbacks(cacheClean);
          handler.postDelayed(cacheClean, CacheCleaner.IDLE_MS);
          hiddenSinceResume = false;
-@@ -877,10 +935,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -877,10 +950,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          // The place the picture is of, when there is one; the app's own name is the fallback for
          // the user's own wallpapers, which carry no title.
          final String label = placeName != null ? placeName : adapter.labelAt(position);
@@ -2168,7 +2226,7 @@ index 3cd391e..4085cee 100644
          float y = heroBottom - heroShelf.getHeight();
          boolean changed = !label.contentEquals(heroName.getText());
  
-@@ -985,7 +1045,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -985,7 +1060,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
  
      /** The shelf's two lines. An empty description takes no room, so the title keeps its place. */
      private void setHeroText(String title, String where, String desc) {
@@ -2178,7 +2236,7 @@ index 3cd391e..4085cee 100644
          heroName.setText(title);
          heroWhere.setText(where);
          heroWhere.setVisibility(where.isEmpty() ? View.GONE : View.VISIBLE);
-@@ -1042,7 +1103,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1042,7 +1118,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
       * changes, so the words and the picture never disagree.
       */
      private void setPlace(File picture) {
@@ -2188,7 +2246,7 @@ index 3cd391e..4085cee 100644
          String title = about != null ? titleCase(about[0]) : null;
          String overview = about != null ? about[1] : "";
          String country = about != null && about.length > 2 ? about[2] : "";
-@@ -1234,7 +1296,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1234,7 +1311,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      private void showAmbient(int color) {
          if (!ambientShown) {
              setAmbient(color);
@@ -2197,7 +2255,7 @@ index 3cd391e..4085cee 100644
                      .setUpdateListener(a -> syncGlassGlow()).start();
              ambientShown = true;
          } else if (color != ambientColor) {
-@@ -1458,8 +1520,121 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1458,8 +1535,122 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
  
      // ---- top bar ---------------------------------------------------------------------------------
  
@@ -2281,7 +2339,8 @@ index 3cd391e..4085cee 100644
 +        int next = PrayerTimes.nextIndex(t, cur);
 +        // Standby: jadwal hanya tampil 30 menit sebelum waktu sholat sampai adzan; selebihnya Home
 +        // cukup foto, jam, dan tanggal.
-+        boolean show = next >= 0 && t[next] - cur <= PRAYER_SHOW_MIN && t[next] - cur >= 0;
++        int before = (int) RemoteSettings.number(this, "jadwal_muncul_menit", PRAYER_SHOW_MIN, 0, 1440);
++        boolean show = before >= 1440 || next >= 0 && t[next] - cur <= before && t[next] - cur >= 0;
 +        prayerCards.animate().alpha(show ? 1f : 0f).setDuration(600).start();
 +        prayerLine.animate().alpha(show ? 1f : 0f).setDuration(600).start();
 +        if (next < 0) next = 0;   // setelah Isya: Subuh besok
@@ -2547,6 +2606,215 @@ index 0000000..7c55737
 +    private static double darctan2(double y, double x) { return Math.toDegrees(Math.atan2(y, x)); }
 +    private static double fixAngle(double a) { a = a - 360.0 * Math.floor(a / 360.0); return a < 0 ? a + 360 : a; }
 +    private static double fixHour(double h) { h = h - 24.0 * Math.floor(h / 24.0); return h < 0 ? h + 24 : h; }
++}
+diff --git a/launcher/app/src/main/java/com/gathin/tvhome/RemoteSettings.java b/launcher/app/src/main/java/com/gathin/tvhome/RemoteSettings.java
+new file mode 100644
+index 0000000..dc73679
+--- /dev/null
++++ b/launcher/app/src/main/java/com/gathin/tvhome/RemoteSettings.java
+@@ -0,0 +1,203 @@
++package com.gathin.tvhome;
++
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.util.Log;
++
++import org.json.JSONObject;
++
++import java.io.ByteArrayOutputStream;
++import java.io.File;
++import java.io.InputStream;
++import java.net.HttpURLConnection;
++import java.net.URL;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.Files;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Locale;
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++
++/**
++ * Pengaturan dari Google Sheet ("settings_sheet" di config.json, berisi link Sheet yang dibagikan
++ * "siapa saja yang punya link"). Kolom A nama pengaturan, kolom B nilainya; baris lain diabaikan.
++ * Dibaca ulang tiap 15 menit selama Home atau screensaver tampil. Bila Sheet tidak bisa dibaca,
++ * nilai terakhir tetap dipakai; nilai yang kosong atau tidak dikenal memakai bawaan TV.
++ */
++final class RemoteSettings {
++
++    private static final String TAG = "TvHome.Sheet";
++    private static final long REFRESH_MS = 15 * 60_000L;
++    private static final Pattern SHEET_ID = Pattern.compile("/spreadsheets/d/([A-Za-z0-9_-]{20,})");
++    private static volatile boolean running;
++
++    private RemoteSettings() {
++    }
++
++    /** Membaca ulang Sheet bila sudah 15 menit (atau dipaksa). Tidak memblokir. */
++    static void refreshIfDue(Context context, boolean force) {
++        final Context ctx = context.getApplicationContext();
++        final String id = sheetId(ctx);
++        if (id == null || running) return;
++        SharedPreferences p = prefs(ctx);
++        if (!force && id.equals(p.getString("sheet", ""))
++                && System.currentTimeMillis() - p.getLong("fetched_at", 0) < REFRESH_MS) return;
++        running = true;
++        new Thread(() -> {
++            try {
++                String csv = new String(get("https://docs.google.com/spreadsheets/d/" + id + "/export?format=csv"),
++                        StandardCharsets.UTF_8);
++                if (csv.trim().startsWith("<")) throw new IllegalStateException("bukan CSV (Sheet belum dibagikan?)");
++                JSONObject values = new JSONObject();
++                for (List<String> row : parseCsv(csv)) {
++                    if (row.size() < 2) continue;
++                    String key = key(row.get(0));
++                    if (!key.isEmpty()) values.put(key, row.get(1).trim());
++                }
++                String json = values.toString();
++                boolean changed = !json.equals(p.getString("values", "{}"));
++                p.edit().putString("sheet", id).putString("values", json)
++                        .putLong("fetched_at", System.currentTimeMillis()).apply();
++                if (changed) {
++                    Log.i(TAG, "pengaturan baru: " + json);
++                    // Pengingat dan adzan yang dimatikan/dinyalakan langsung berlaku.
++                    AdzanScheduler.scheduleNext(ctx);
++                }
++            } catch (Exception e) {
++                Log.w(TAG, "gagal membaca Sheet pengaturan: " + e);
++                // Coba lagi 15 menit lagi, bukan tiap menit.
++                p.edit().putLong("fetched_at", System.currentTimeMillis()).apply();
++            } finally {
++                running = false;
++            }
++        }, "settings-sheet").start();
++    }
++
++    /** Nilai mentah, atau null bila kosong / tidak ada. */
++    static String str(Context ctx, String key) {
++        try {
++            String v = new JSONObject(prefs(ctx).getString("values", "{}")).optString(key, "").trim();
++            return v.isEmpty() ? null : v;
++        } catch (Exception e) {
++            return null;
++        }
++    }
++
++    /** Angka (boleh desimal, koma atau titik), dibatasi min..max; def bila kosong atau bukan angka. */
++    static double number(Context ctx, String key, double def, double min, double max) {
++        String v = str(ctx, key);
++        if (v == null) return def;
++        try {
++            double d = Double.parseDouble(v.replace(',', '.').replaceAll("[^0-9.]", ""));
++            return Math.max(min, Math.min(max, d));
++        } catch (Exception e) {
++            return def;
++        }
++    }
++
++    /** ya/tidak, aktif/mati, on/off, 1/0; def bila kosong atau lain. */
++    static boolean flag(Context ctx, String key, boolean def) {
++        String v = str(ctx, key);
++        if (v == null) return def;
++        v = v.toLowerCase(Locale.ROOT);
++        if (v.matches("ya|y|yes|true|1|on|aktif|nyala|hidup")) return true;
++        if (v.matches("tidak|tdk|no|n|false|0|off|mati|nonaktif")) return false;
++        return def;
++    }
++
++    private static String key(String s) {
++        return s.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "_").replaceAll("^_|_$", "");
++    }
++
++    private static String sheetId(Context ctx) {
++        File base = Config.dir(ctx);
++        if (base == null) return null;
++        File cfg = new File(base, "config.json");
++        if (!cfg.isFile()) return null;
++        try {
++            String v = new JSONObject(new String(Files.readAllBytes(cfg.toPath()), StandardCharsets.UTF_8))
++                    .optString("settings_sheet", "").trim();
++            Matcher m = SHEET_ID.matcher(v);
++            if (m.find()) return m.group(1);
++            return v.matches("[A-Za-z0-9_-]{20,}") ? v : null;
++        } catch (Exception e) {
++            return null;
++        }
++    }
++
++    /** CSV sederhana: koma, tanda kutip ganda, dan "" di dalam kutip. */
++    static List<List<String>> parseCsv(String csv) {
++        List<List<String>> rows = new ArrayList<>();
++        List<String> row = new ArrayList<>();
++        StringBuilder cell = new StringBuilder();
++        boolean quoted = false;
++        for (int i = 0; i < csv.length(); i++) {
++            char c = csv.charAt(i);
++            if (quoted) {
++                if (c == '"' && i + 1 < csv.length() && csv.charAt(i + 1) == '"') {
++                    cell.append('"');
++                    i++;
++                } else if (c == '"') {
++                    quoted = false;
++                } else {
++                    cell.append(c);
++                }
++            } else if (c == '"') {
++                quoted = true;
++            } else if (c == ',') {
++                row.add(cell.toString());
++                cell.setLength(0);
++            } else if (c == '\n' || c == '\r') {
++                if (c == '\r' && i + 1 < csv.length() && csv.charAt(i + 1) == '\n') i++;
++                row.add(cell.toString());
++                cell.setLength(0);
++                rows.add(row);
++                row = new ArrayList<>();
++            } else {
++                cell.append(c);
++            }
++        }
++        if (cell.length() > 0 || !row.isEmpty()) {
++            row.add(cell.toString());
++            rows.add(row);
++        }
++        return rows;
++    }
++
++    private static byte[] get(String url) throws Exception {
++        for (int hop = 0; hop < 5; hop++) {
++            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
++            c.setConnectTimeout(15000);
++            c.setReadTimeout(20000);
++            c.setInstanceFollowRedirects(false);
++            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 9; TV) AppleWebKit/537.36 "
++                    + "(KHTML, like Gecko) Chrome/120.0 Safari/537.36");
++            try {
++                int code = c.getResponseCode();
++                if (code / 100 == 3) {
++                    url = c.getHeaderField("Location");
++                    if (url == null) throw new IllegalStateException("HTTP " + code);
++                    continue;
++                }
++                if (code != 200) throw new IllegalStateException("HTTP " + code);
++                try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
++                    byte[] buf = new byte[8192];
++                    int r;
++                    while ((r = in.read(buf)) > 0) {
++                        out.write(buf, 0, r);
++                        if (out.size() > (256 << 10)) throw new IllegalStateException("Sheet terlalu besar");
++                    }
++                    return out.toByteArray();
++                }
++            } finally {
++                c.disconnect();
++            }
++        }
++        throw new IllegalStateException("terlalu banyak pengalihan");
++    }
++
++    private static SharedPreferences prefs(Context ctx) {
++        return ctx.getSharedPreferences("remote_settings", Context.MODE_PRIVATE);
++    }
 +}
 diff --git a/launcher/app/src/main/res/layout/activity_main.xml b/launcher/app/src/main/res/layout/activity_main.xml
 index 75d357d..88eaac1 100644
