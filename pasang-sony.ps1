@@ -112,15 +112,15 @@ if ($Kota -or -not [double]::IsNaN($Lat)) {
     Write-Host '   Malang (bawaan). Pakai -Kota -Lat -Lng untuk kota lain.'
 }
 Tv "mkdir -p $files" | Out-Null
-# Foto masjid dan alam (folder wallpapers\) diputar acak di Home tiap 3 menit, menggantikan foto Bing.
+# Foto masjid dan alam (folder wallpapers\) diputar acak di Home tiap menit, menggantikan foto Bing.
 $walls = Join-Path $PSScriptRoot 'wallpapers'
 if (Test-Path "$walls\*.jpg") {
     Tv "rm -rf $files/wallpapers" | Out-Null
     & $adb -s $dev push $walls "$files/" | Out-Null
     Tv "rm -f $files/wallpapers/CREDITS.md" | Out-Null
     $keys += '"places": false'
-    $keys += '"wallpaper_minutes": 3'
-    Write-Host "   $((Get-ChildItem "$walls\*.jpg").Count) foto masjid dan alam, berganti acak tiap 3 menit"
+    $keys += '"wallpaper_minutes": 1'
+    Write-Host "   $((Get-ChildItem "$walls\*.jpg").Count) foto masjid dan alam, berganti acak tiap menit"
 }
 if ($keys) {
     $tmp = Join-Path $env:TEMP 'glass-tv-config.json'

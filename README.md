@@ -11,6 +11,8 @@ Ubah TV Sony BRAVIA (Android TV 9) menjadi papan jadwal sholat:
 
 Repo ini kelanjutan dari [Mibox-Glass-TV](https://github.com/pututjr/Mibox-Glass-TV), disesuaikan dan diuji pada **Sony BRAVIA 4K GB** (`BRAVIA_ATV2_PA`, Android 9, chipset MediaTek). Bisa juga dicoba di Android TV lain dengan Android 8 ke atas.
 
+![Home](docs/home.png)
+
 | Screensaver | Pengingat 5 menit sebelum adzan |
 | --- | --- |
 | ![Screensaver](docs/screensaver.png) | ![Pengingat](docs/pengingat.png) |
@@ -27,7 +29,8 @@ Repo ini kelanjutan dari [Mibox-Glass-TV](https://github.com/pututjr/Mibox-Glass
   - Dzuhur dan Ashar memakai rekaman suara khusus (`notif_dzuhur.ogg`, `notif_ashar.ogg`).
   - Maghrib dan Isya memakai nada pengumuman ala stasiun disusul suara *"waktu sholat tiba"*.
   - Pil *"5 menit lagi Ashar · 14:35"* berkedip selama 30 detik di atas aplikasi apa pun (YouTube, Netflix, siaran TV, HDMI) dan juga di screensaver.
-- **Foto masjid dan alam di Home**: 51 foto dari Wikimedia Commons (tanpa orang), diputar acak tiap 3 menit, lengkap dengan nama tempat, negara, dan keterangan singkat. Ganti atau tambah foto di folder `wallpapers/` (pasangan `NN.jpg` 1920×1080 dan `NN.txt` berisi 3 baris: nama, keterangan, negara), lalu jalankan `pasang-sony.ps1` lagi.
+- **Jadwal sholat di Home**: jam besar, hari + pasaran + tanggal Hijriah, hitung mundur ke waktu sholat berikutnya, dan lima kartu waktu sholat (kartu berikutnya berwarna emas) di atas deretan aplikasi.
+- **Foto masjid dan alam di Home**: 51 foto dari Wikimedia Commons (tanpa orang), diputar acak tiap menit, lengkap dengan nama tempat dan negara. Ganti atau tambah foto di folder `wallpapers/` (pasangan `NN.jpg` 1920×1080 dan `NN.txt` berisi 3 baris: nama, keterangan, negara), lalu jalankan `pasang-sony.ps1` lagi.
 - **Pengingat pukul 16.00** setiap hari: rekaman suara `notif_jam4.ogg` dan pil *"Pukul 16.00"* berkedip 30 detik, tanpa adzan.
 - **Adzan** (rekaman *Adzan Kurdi*) untuk Dzuhur, Ashar, Maghrib dan Isya. Subuh sengaja dilewati karena TV kantor belum menyala saat Subuh. Video yang sedang diputar dijeda, dan panel *"Waktu Ashar"* tampil. Tekan **OK** atau **Back** untuk menghentikan adzan.
 - **TV menyala dan mati otomatis** (misalnya 06:30–19:30) memakai *On timer* bawaan Sony.

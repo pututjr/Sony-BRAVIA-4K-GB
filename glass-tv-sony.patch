@@ -1795,19 +1795,21 @@ index 0000000..7c1f1f0
 +    }
 +}
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
-index 3cd391e..f04da91 100644
+index 3cd391e..fb3ec97 100644
 --- a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
-@@ -128,6 +128,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -128,6 +128,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      private View btnInputs;
      private TextView btnWifi;
      private TextView shamsiDate;
 +    private TextView prayerLine;
 +    private Config prayerCfg;
++    /** Layout A: lima kartu waktu sholat di antara jam dan dock (null bila jadwal sholat mati). */
++    private LinearLayout prayerCards;
      private boolean shamsi;
      private String vpnApp;
      private SpringAnimation springX, springY;
-@@ -233,12 +235,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -233,12 +237,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
              updateShamsiDate();
              updateWifiLabel();
              refreshPlacesIfDue();
@@ -1822,7 +1824,7 @@ index 3cd391e..f04da91 100644
          super.onCreate(savedInstanceState);
          setContentView(R.layout.activity_main);
          density = getResources().getDisplayMetrics().density;
-@@ -293,6 +296,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -293,6 +298,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          if (!cfg.showNetworkPill) btnWifi.setVisibility(View.GONE);
          shamsiDate = findViewById(R.id.shamsiDate);
          shamsi = cfg.shamsiDate;
@@ -1830,11 +1832,12 @@ index 3cd391e..f04da91 100644
 +        if (cfg.prayerTimes) {
 +            prayerCfg = cfg;
 +            prayerLine.setVisibility(View.VISIBLE);
++            setupPrayerHeader();
 +        }
          if (shamsi) {
              shamsiDate.setVisibility(View.VISIBLE);
              TextView date = findViewById(R.id.date);
-@@ -553,10 +561,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -553,10 +564,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          Backdrop.update(bmp, dm.widthPixels, dm.heightPixels, placesMode ? 0xFF7A7A7A : 0, wallDecoder, handler);
      }
  
@@ -1849,7 +1852,7 @@ index 3cd391e..f04da91 100644
          prefs.edit().putInt("index", next).apply();
          wallShownAt = android.os.SystemClock.elapsedRealtime();
          final File file = wallpapers.get(next);
-@@ -672,7 +682,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -672,7 +685,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          updateWifiLabel();
          updateInputsButton();
          startWallpaperRotation();
@@ -1858,7 +1861,32 @@ index 3cd391e..f04da91 100644
          handler.removeCallbacks(cacheClean);
          handler.postDelayed(cacheClean, CacheCleaner.IDLE_MS);
          hiddenSinceResume = false;
-@@ -1042,7 +1052,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -877,10 +890,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+         // The place the picture is of, when there is one; the app's own name is the fallback for
+         // the user's own wallpapers, which carry no title.
+         final String label = placeName != null ? placeName : adapter.labelAt(position);
+-        final String desc = placeName != null ? placeText : "";
++        // Layout A: kartu sholat memakai ruang tengah, jadi nama tempat cukup satu baris kecil.
++        final String desc = placeName != null && prayerCards == null ? placeText : "";
+         final String where = placeName != null ? placeCountry : "";
+         int color = adapter.ambientColorAt(position);
+-        heroBottom = dockTopInRoot - HERO_GAP_DP * density;
++        // Layout A: nama tempat turun mendekati dock agar tidak menumpuk dengan kartu sholat.
++        heroBottom = dockTopInRoot - (prayerCards != null ? 26f : HERO_GAP_DP) * density;
+         float y = heroBottom - heroShelf.getHeight();
+         boolean changed = !label.contentEquals(heroName.getText());
+ 
+@@ -985,7 +1000,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+ 
+     /** The shelf's two lines. An empty description takes no room, so the title keeps its place. */
+     private void setHeroText(String title, String where, String desc) {
+-        heroName.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, titleSizeSp(title));
++        heroName.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,
++                prayerCards != null ? Math.min(26f, titleSizeSp(title)) : titleSizeSp(title));
+         heroName.setText(title);
+         heroWhere.setText(where);
+         heroWhere.setVisibility(where.isEmpty() ? View.GONE : View.VISIBLE);
+@@ -1042,7 +1058,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
       * changes, so the words and the picture never disagree.
       */
      private void setPlace(File picture) {
@@ -1868,10 +1896,99 @@ index 3cd391e..f04da91 100644
          String title = about != null ? titleCase(about[0]) : null;
          String overview = about != null ? about[1] : "";
          String country = about != null && about.length > 2 ? about[2] : "";
-@@ -1458,8 +1469,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1458,8 +1475,107 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
  
      // ---- top bar ---------------------------------------------------------------------------------
  
++    // ---- layout A: jadwal sholat di Home ------------------------------------------------------
++
++    private static final int CARD_GOLD = 0xFFF2CD7A;
++
++    /** Jam lebih besar, hari + pasaran + tanggal Hijriah di atas tanggal, dan lima kartu waktu sholat. */
++    private void setupPrayerHeader() {
++        TextView clock = findViewById(R.id.clock);
++        clock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 68f);
++        shamsi = false;
++        shamsiDate.setVisibility(View.VISIBLE);
++        shamsiDate.setTextColor(CARD_GOLD);
++        TextView date = findViewById(R.id.date);
++        date.setPadding(0, (int) (5 * density), 0, 0);
++
++        android.graphics.Typeface font = getResources().getFont(R.font.outfit);
++        prayerCards = new LinearLayout(this);
++        prayerCards.setOrientation(LinearLayout.HORIZONTAL);
++        prayerCards.setAlpha(0f);
++        int pad = (int) (56 * density);
++        for (int i = 0; i < 5; i++) {
++            LinearLayout card = new LinearLayout(this);
++            card.setOrientation(LinearLayout.VERTICAL);
++            card.setGravity(android.view.Gravity.CENTER);
++            card.setPadding(0, (int) (9 * density), 0, (int) (10 * density));
++            TextView name = new TextView(this);
++            name.setTypeface(font);
++            name.setFontVariationSettings("'wght' 500");
++            name.setTextSize(13f);
++            name.setLetterSpacing(0.14f);
++            name.setAllCaps(true);
++            name.setIncludeFontPadding(false);
++            name.setText(PrayerTimes.NAMES[i]);
++            name.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
++            TextView time = new TextView(this);
++            time.setTypeface(font);
++            time.setFontVariationSettings("'wght' 300");
++            time.setTextSize(30f);
++            time.setIncludeFontPadding(false);
++            time.setPadding(0, (int) (5 * density), 0, 0);
++            time.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
++            card.addView(name);
++            card.addView(time);
++            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
++            lp.setMarginStart(i == 0 ? 0 : (int) (12 * density));
++            prayerCards.addView(card, lp);
++        }
++        FrameLayout root = findViewById(R.id.root);
++        FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        flp.leftMargin = pad;
++        flp.rightMargin = pad;
++        root.addView(prayerCards, root.indexOfChild(heroShelf) + 1, flp);
++        // Tepat di bawah baris "Maghrib 17:41 · 2 j lagi".
++        View header = (View) prayerLine.getParent();
++        header.addOnLayoutChangeListener((v, l, t, rr, b, ol, ot, orr, ob) -> {
++            View column = (View) v.getParent();
++            prayerCards.setY(column.getTop() + column.getPaddingTop() + v.getTop() + prayerLine.getBottom() + 16 * density);
++            prayerCards.setAlpha(1f);
++        });
++        updatePrayerCards();
++    }
++
++    /** Jam tiap kartu, dan kartu waktu sholat berikutnya berwarna emas. */
++    private void updatePrayerCards() {
++        java.util.Calendar now = java.util.Calendar.getInstance();
++        shamsiDate.setText(Penanggalan.hari(now) + " " + Penanggalan.pasaran(now) + "  ·  "
++                + Penanggalan.hijriyah(now, getResources().getInteger(R.integer.hijri_offset_days)));
++        int[] t = PrayerTimes.forDay(now, prayerCfg.prayerLat, prayerCfg.prayerLng, prayerCfg.prayerIhtiyat);
++        int cur = now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE);
++        int next = PrayerTimes.nextIndex(t, cur);
++        if (next < 0) next = 0;   // setelah Isya: Subuh besok
++        for (int i = 0; i < 5; i++) {
++            LinearLayout card = (LinearLayout) prayerCards.getChildAt(i);
++            boolean on = i == next;
++            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
++            bg.setCornerRadius(16 * density);
++            if (on) {
++                bg.setColor(CARD_GOLD);
++            } else {
++                bg.setColor(0x33000000);
++                bg.setStroke(Math.max(1, (int) density), 0x40FFFFFF);
++            }
++            card.setBackground(bg);
++            TextView name = (TextView) card.getChildAt(0), time = (TextView) card.getChildAt(1);
++            name.setTextColor(on ? 0xCC3A2A08 : 0xB3FFFFFF);
++            time.setTextColor(on ? 0xFF2A1E05 : 0xFFFFFFFF);
++            time.setText(PrayerTimes.hhmm(t[i]));
++        }
++    }
++
 +    /** Sampai pergantian menit berikutnya (+0,5 dtk), agar hitung mundur sholat pas dengan jam. */
 +    private static long untilNextMinute() {
 +        return MINUTE_MS - System.currentTimeMillis() % MINUTE_MS + 500;
@@ -1879,6 +1996,7 @@ index 3cd391e..f04da91 100644
 +
      private void updateShamsiDate() {
          if (shamsi) shamsiDate.setText(Shamsi.today());
++        if (prayerCards != null) updatePrayerCards();
 +        if (prayerCfg != null) {
 +            prayerLine.setText(PrayerTimes.nextLine(java.util.Calendar.getInstance(),
 +                    prayerCfg.prayerLat, prayerCfg.prayerLng, prayerCfg.prayerIhtiyat));
