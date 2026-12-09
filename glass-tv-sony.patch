@@ -167,10 +167,10 @@ index 0000000..67e2a3b
 +}
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/AdzanService.java b/launcher/app/src/main/java/com/gathin/tvhome/AdzanService.java
 new file mode 100644
-index 0000000..a941c87
+index 0000000..9f36616
 --- /dev/null
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/AdzanService.java
-@@ -0,0 +1,403 @@
+@@ -0,0 +1,450 @@
 +package com.gathin.tvhome;
 +
 +import android.app.Notification;
@@ -330,11 +330,14 @@ index 0000000..a941c87
 +            }
 +            mp.setOnCompletionListener(p -> {
 +                p.release();
++                restoreVolume();
 +                audio.abandonAudioFocusRequest(duck);
 +            });
++            boostVolume(false);
 +            mp.start();
 +        } catch (RuntimeException e) {
 +            Log.e(AdzanScheduler.TAG, "gagal memutar pengumuman", e);
++            restoreVolume();
 +            audio.abandonAudioFocusRequest(duck);
 +        }
 +    }
@@ -423,6 +426,7 @@ index 0000000..a941c87
 +                stopAdzan();
 +                return true;
 +            });
++            boostVolume(true);
 +            player.start();
 +            // Pengaman: tutup paling lambat 20 detik setelah rekaman seharusnya selesai.
 +            handler.removeCallbacks(watchdogAdzan);
@@ -461,10 +465,53 @@ index 0000000..a941c87
 +            }
 +            player = null;
 +        }
++        restoreVolume();
 +        if (focus != null) {
 +            audio.abandonAudioFocusRequest(focus);
 +            focus = null;
 +        }
++    }
++
++    // ---- volume otomatis ("volume_adzan" / "volume_pengingat" di Sheet pengaturan) ----------
++
++    private static int savedVolume = -1;
++    private static boolean savedMuted;
++
++    /** Naikkan volume TV (0-100) selama suara diputar; tidak pernah menurunkan, kosong = tidak diubah. */
++    private void boostVolume(boolean adzan) {
++        try {
++            double target = RemoteSettings.number(this, adzan ? "volume_adzan" : "volume_pengingat", -1, 0, 100);
++            if (!adzan && target < 0) target = RemoteSettings.number(this, "volume_adzan", -1, 0, 100);
++            if (target <= 0) return;
++            int s = AudioManager.STREAM_MUSIC;
++            int want = (int) Math.round(target * audio.getStreamMaxVolume(s) / 100.0);
++            int cur = audio.getStreamVolume(s);
++            boolean muted = audio.isStreamMute(s);
++            if (cur >= want && !muted) return;
++            if (savedVolume < 0) {
++                savedVolume = cur;
++                savedMuted = muted;
++            }
++            if (muted) audio.adjustStreamVolume(s, AudioManager.ADJUST_UNMUTE, 0);
++            if (cur < want) audio.setStreamVolume(s, want, 0);
++            log("volume " + cur + (muted ? " (bisu)" : "") + " -> " + Math.max(cur, want));
++        } catch (RuntimeException e) {
++            log("volume tidak bisa diubah: " + e);
++        }
++    }
++
++    /** Kembalikan volume seperti sebelum adzan/pengingat. */
++    private void restoreVolume() {
++        if (savedVolume < 0) return;
++        try {
++            int s = AudioManager.STREAM_MUSIC;
++            audio.setStreamVolume(s, savedVolume, 0);
++            if (savedMuted) audio.adjustStreamVolume(s, AudioManager.ADJUST_MUTE, 0);
++            log("volume kembali " + savedVolume);
++        } catch (RuntimeException e) {
++            log("volume tidak bisa dikembalikan: " + e);
++        }
++        savedVolume = -1;
 +    }
 +
 +    private void stopAdzan() {
@@ -765,10 +812,10 @@ index 31d8dbc..de51b68 100644
      private static final int RADIUS = 2;
      private static final int PASSES = 2;
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/ClockDream.java b/launcher/app/src/main/java/com/gathin/tvhome/ClockDream.java
-index 9f8ded9..c3fadf0 100644
+index 9f8ded9..a16d95c 100644
 --- a/launcher/app/src/main/java/com/gathin/tvhome/ClockDream.java
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/ClockDream.java
-@@ -1,146 +1,592 @@
+@@ -1,146 +1,602 @@
  package com.gathin.tvhome;
  
 -import android.graphics.Paint;
@@ -841,6 +888,8 @@ index 9f8ded9..c3fadf0 100644
 +    private final android.widget.ImageView[] slideImg = new android.widget.ImageView[2];
 +    private int slideFront;
 +    private TextView slideName, slideDate;
++    private View slideRight;
++    private TickerView ticker;
 +    private java.util.List<java.io.File> slidePics = new java.util.ArrayList<>();
 +    private int slideIndex = -1;
 +    private boolean slidesOn;
@@ -1306,11 +1355,15 @@ index 9f8ded9..c3fadf0 100644
 +        rl.rightMargin = px(80);
 +        rl.bottomMargin = px(64);
 +        slides.addView(right, rl);
++        slideRight = right;
 +
 +        slides.setAlpha(0f);
 +        slides.setVisibility(View.GONE);
 +        root.addView(slides, new FrameLayout.LayoutParams(
 +                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++        // Teks berjalan di atas foto maupun jam flip.
++        ticker = new TickerView(this, font, 36 * u, 0xFFF2CD7A, 0xB3000000, 170 * u);
++        root.addView(ticker, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(66), Gravity.BOTTOM));
 +        // Foto dari folder Drive bila ada, selain itu foto masjid dan alam bawaan.
 +        slidePics = DriveWallpapers.list(this);
 +        if (slidePics.isEmpty()) slidePics = cfg.wallpapers;
@@ -1326,6 +1379,10 @@ index 9f8ded9..c3fadf0 100644
 +        int before = (int) RemoteSettings.number(this, "jadwal_muncul_menit", 30, 0, 1440);
 +        boolean clockTime = before >= 1440 || next >= 0 && t[next] - cur <= before && t[next] - cur >= 0;
 +        boolean want = !clockTime && slidePics != null && !slidePics.isEmpty();
++        ticker.show(RemoteSettings.tickerText(this));
++        float lift = ticker.showing() ? -px(66) : 0;
++        slideName.setTranslationY(lift);
++        slideRight.setTranslationY(lift);
 +        slideDate.setText((Penanggalan.hari(now) + " " + Penanggalan.pasaran(now) + "  ·  "
 +                + Penanggalan.tanggal(now)).toUpperCase(Locale.ROOT));
 +        if (want && !slidesOn) {
@@ -1352,7 +1409,7 @@ index 9f8ded9..c3fadf0 100644
 +    private void nextSlide() {
 +        if (slidePics == null || slidePics.isEmpty() || root == null) return;
 +        int n = slidePics.size();
-+        slideIndex = n < 2 ? 0 : slideIndex < 0 ? random.nextInt(n) : (slideIndex + 1 + random.nextInt(n - 1)) % n;
++        slideIndex = ShuffleBag.next(this, n);
 +        final java.io.File f = slidePics.get(slideIndex);
 +        final int w = Math.max(1, root.getWidth()), h = Math.max(1, root.getHeight());
 +        new Thread(() -> {
@@ -2167,10 +2224,10 @@ index 0000000..7c1f1f0
 +    }
 +}
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
-index 3cd391e..04b9958 100644
+index 3cd391e..2d118c4 100644
 --- a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
-@@ -128,6 +128,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -128,6 +128,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      private View btnInputs;
      private TextView btnWifi;
      private TextView shamsiDate;
@@ -2178,10 +2235,12 @@ index 3cd391e..04b9958 100644
 +    private Config prayerCfg;
 +    /** Layout A: lima kartu waktu sholat di antara jam dan dock (null bila jadwal sholat mati). */
 +    private LinearLayout prayerCards;
++    /** Pengumuman dan ucapan ulang tahun dari Sheet pengaturan, berjalan di bawah layar. */
++    private TickerView ticker;
      private boolean shamsi;
      private String vpnApp;
      private SpringAnimation springX, springY;
-@@ -181,6 +185,20 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -181,6 +187,20 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      /** Pictures of places are on (see PlaceWallpapers); they are dimmed behind the tiles. */
      private boolean placesMode;
      private volatile boolean placesRefreshRunning;
@@ -2202,7 +2261,7 @@ index 3cd391e..04b9958 100644
      /** Refreshes the network pill when the connection changes: at boot Wi-Fi often connects after Home is shown. */
      private final ConnectivityManager.NetworkCallback networkCallback = new ConnectivityManager.NetworkCallback() {
          @Override
-@@ -230,15 +248,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -230,15 +250,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      private final Runnable minuteTick = new Runnable() {
          @Override
          public void run() {
@@ -2221,7 +2280,7 @@ index 3cd391e..04b9958 100644
          super.onCreate(savedInstanceState);
          setContentView(R.layout.activity_main);
          density = getResources().getDisplayMetrics().density;
-@@ -267,6 +287,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -267,6 +289,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          // Places only, when they are on: never the theme's own pictures, even before the first
          // week's places have arrived.
          if (placesMode) wallpapers = PlaceWallpapers.list(this);
@@ -2237,7 +2296,7 @@ index 3cd391e..04b9958 100644
          if (!wallpapers.isEmpty()) showNextWallpaper(false);
          else if (cfg.wallpaper != null && !placesMode) setWallpaper(decodeWallpaper(cfg.wallpaper), false);
          glass = findViewById(R.id.glass);
-@@ -293,6 +322,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -293,6 +324,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          if (!cfg.showNetworkPill) btnWifi.setVisibility(View.GONE);
          shamsiDate = findViewById(R.id.shamsiDate);
          shamsi = cfg.shamsiDate;
@@ -2250,7 +2309,7 @@ index 3cd391e..04b9958 100644
          if (shamsi) {
              shamsiDate.setVisibility(View.VISIBLE);
              TextView date = findViewById(R.id.date);
-@@ -514,9 +549,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -514,9 +551,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
              wallView = new android.widget.ImageView(this);
              wallView.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
              // Photos are bright: dim them so the clock, names and tiles stay readable.
@@ -2263,7 +2322,7 @@ index 3cd391e..04b9958 100644
          android.graphics.Bitmap old = wallBitmap;
          wallBitmap = bmp;
          if (fade && old != null && !reducedMotion) {
-@@ -550,13 +587,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -550,13 +589,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      /** Hands the picture now on screen to the glass, which blurs it once, off the main thread. */
      private void blurBackdrop(android.graphics.Bitmap bmp) {
          android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
@@ -2276,13 +2335,12 @@ index 3cd391e..04b9958 100644
      private void showNextWallpaper(boolean fade) {
          android.content.SharedPreferences prefs = getSharedPreferences("wallpaper", MODE_PRIVATE);
 -        int next = (prefs.getInt("index", -1) + 1) % wallpapers.size();
-+        int n = wallpapers.size(), cur = prefs.getInt("index", -1);
-+        int next = n < 2 ? 0 : (cur < 0 || cur >= n) ? new java.util.Random().nextInt(n)
-+                : (cur + 1 + new java.util.Random().nextInt(n - 1)) % n;
++        // Acak tapi adil: tiap foto sekali per putaran (sama dengan screensaver).
++        int next = ShuffleBag.next(this, wallpapers.size());
          prefs.edit().putInt("index", next).apply();
          wallShownAt = android.os.SystemClock.elapsedRealtime();
          final File file = wallpapers.get(next);
-@@ -572,7 +611,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -572,7 +612,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
              // not wait for its blur: Home is held for it, and the glass catches up a moment later.
              android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
              android.graphics.Bitmap blur = firstPicture ? null
@@ -2291,7 +2349,7 @@ index 3cd391e..04b9958 100644
              handler.post(() -> {
                  if (isDestroyed()) return;
                  setWallpaper(bmp, fade, blur);
-@@ -586,12 +625,33 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -586,12 +626,33 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          @Override
          public void run() {
              if (wallpapers.size() >= 2) showNextWallpaper(true);
@@ -2326,7 +2384,7 @@ index 3cd391e..04b9958 100644
          if (!placesMode || placesRefreshRunning || !PlaceWallpapers.due(this)) return;
          placesRefreshRunning = true;
          new Thread(() -> {
-@@ -619,11 +679,24 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -619,11 +680,24 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      private void startWallpaperRotation() {
          refreshPlacesIfDue();
          handler.removeCallbacks(wallTick);
@@ -2353,7 +2411,7 @@ index 3cd391e..04b9958 100644
      }
  
      /**
-@@ -672,7 +745,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -672,7 +746,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          updateWifiLabel();
          updateInputsButton();
          startWallpaperRotation();
@@ -2362,7 +2420,7 @@ index 3cd391e..04b9958 100644
          handler.removeCallbacks(cacheClean);
          handler.postDelayed(cacheClean, CacheCleaner.IDLE_MS);
          hiddenSinceResume = false;
-@@ -877,10 +950,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -877,10 +951,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          // The place the picture is of, when there is one; the app's own name is the fallback for
          // the user's own wallpapers, which carry no title.
          final String label = placeName != null ? placeName : adapter.labelAt(position);
@@ -2377,7 +2435,7 @@ index 3cd391e..04b9958 100644
          float y = heroBottom - heroShelf.getHeight();
          boolean changed = !label.contentEquals(heroName.getText());
  
-@@ -985,7 +1060,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -985,7 +1061,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
  
      /** The shelf's two lines. An empty description takes no room, so the title keeps its place. */
      private void setHeroText(String title, String where, String desc) {
@@ -2387,7 +2445,7 @@ index 3cd391e..04b9958 100644
          heroName.setText(title);
          heroWhere.setText(where);
          heroWhere.setVisibility(where.isEmpty() ? View.GONE : View.VISIBLE);
-@@ -1042,7 +1118,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1042,7 +1119,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
       * changes, so the words and the picture never disagree.
       */
      private void setPlace(File picture) {
@@ -2397,7 +2455,7 @@ index 3cd391e..04b9958 100644
          String title = about != null ? titleCase(about[0]) : null;
          String overview = about != null ? about[1] : "";
          String country = about != null && about.length > 2 ? about[2] : "";
-@@ -1234,7 +1311,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1234,7 +1312,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      private void showAmbient(int color) {
          if (!ambientShown) {
              setAmbient(color);
@@ -2406,7 +2464,7 @@ index 3cd391e..04b9958 100644
                      .setUpdateListener(a -> syncGlassGlow()).start();
              ambientShown = true;
          } else if (color != ambientColor) {
-@@ -1458,8 +1535,122 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1458,8 +1536,127 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
  
      // ---- top bar ---------------------------------------------------------------------------------
  
@@ -2471,6 +2529,10 @@ index 3cd391e..04b9958 100644
 +        FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 +                (int) (getResources().getDisplayMetrics().heightPixels * 0.42f));
 +        root.addView(scrim, wallView != null ? root.indexOfChild(wallView) + 1 : 0, slp);
++        ticker = new TickerView(this, font, 19 * getResources().getDisplayMetrics().scaledDensity,
++                CARD_GOLD, 0xB3000000, 90 * density);
++        root.addView(ticker, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
++                (int) (40 * density), android.view.Gravity.BOTTOM));
 +        // Tepat di bawah baris "Maghrib 17:41 · 2 j lagi".
 +        View header = (View) prayerLine.getParent();
 +        header.addOnLayoutChangeListener((v, l, t, rr, b, ol, ot, orr, ob) -> {
@@ -2485,6 +2547,7 @@ index 3cd391e..04b9958 100644
 +        java.util.Calendar now = java.util.Calendar.getInstance();
 +        shamsiDate.setText(Penanggalan.hari(now) + " " + Penanggalan.pasaran(now) + "  ·  "
 +                + Penanggalan.hijriyah(now, getResources().getInteger(R.integer.hijri_offset_days)));
++        if (ticker != null) ticker.show(RemoteSettings.tickerText(this));
 +        int[] t = PrayerTimes.forDay(now, prayerCfg.prayerLat, prayerCfg.prayerLng, prayerCfg.prayerIhtiyat);
 +        int cur = now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE);
 +        int next = PrayerTimes.nextIndex(t, cur);
@@ -2760,10 +2823,10 @@ index 0000000..7c55737
 +}
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/RemoteSettings.java b/launcher/app/src/main/java/com/gathin/tvhome/RemoteSettings.java
 new file mode 100644
-index 0000000..dc73679
+index 0000000..34ebfd0
 --- /dev/null
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/RemoteSettings.java
-@@ -0,0 +1,203 @@
+@@ -0,0 +1,272 @@
 +package com.gathin.tvhome;
 +
 +import android.content.Context;
@@ -2816,11 +2879,21 @@ index 0000000..dc73679
 +                        StandardCharsets.UTF_8);
 +                if (csv.trim().startsWith("<")) throw new IllegalStateException("bukan CSV (Sheet belum dibagikan?)");
 +                JSONObject values = new JSONObject();
++                org.json.JSONArray birthdays = new org.json.JSONArray();
 +                for (List<String> row : parseCsv(csv)) {
 +                    if (row.size() < 2) continue;
 +                    String key = key(row.get(0));
-+                    if (!key.isEmpty()) values.put(key, row.get(1).trim());
++                    if (key.equals("ulang_tahun")) {
++                        // Satu baris per orang: kolom B nama, kolom C tanggal (mis. "9 Desember").
++                        String name = row.get(1).trim(), date = row.size() > 2 ? row.get(2).trim() : "";
++                        if (!name.isEmpty() && dayMonth(date) != null) {
++                            birthdays.put(new org.json.JSONArray().put(name).put(date));
++                        }
++                    } else if (!key.isEmpty()) {
++                        values.put(key, row.get(1).trim());
++                    }
 +                }
++                values.put("_ulang_tahun", birthdays);
 +                String json = values.toString();
 +                boolean changed = !json.equals(p.getString("values", "{}"));
 +                p.edit().putString("sheet", id).putString("values", json)
@@ -2870,6 +2943,65 @@ index 0000000..dc73679
 +        if (v.matches("ya|y|yes|true|1|on|aktif|nyala|hidup")) return true;
 +        if (v.matches("tidak|tdk|no|n|false|0|off|mati|nonaktif")) return false;
 +        return def;
++    }
++
++    /** Teks berjalan: ucapan ulang tahun hari ini, lalu "pengumuman". Kosong bila tidak ada. */
++    static String tickerText(Context ctx) {
++        StringBuilder out = new StringBuilder();
++        List<String> names = birthdaysToday(ctx, java.util.Calendar.getInstance());
++        if (!names.isEmpty()) {
++            String who = names.size() == 1 ? names.get(0)
++                    : android.text.TextUtils.join(", ", names.subList(0, names.size() - 1)) + " dan " + names.get(names.size() - 1);
++            out.append("Selamat ulang tahun, ").append(who)
++                    .append("! Semoga sehat, bahagia, dan penuh berkah selalu.");
++        }
++        String news = str(ctx, "pengumuman");
++        if (news != null) {
++            if (out.length() > 0) out.append("        •        ");
++            out.append(news);
++        }
++        return out.toString();
++    }
++
++    /** Nama yang berulang tahun pada tanggal itu, dari baris "ulang_tahun" di Sheet. */
++    static List<String> birthdaysToday(Context ctx, java.util.Calendar day) {
++        List<String> out = new ArrayList<>();
++        try {
++            org.json.JSONArray all = new JSONObject(prefs(ctx).getString("values", "{}")).optJSONArray("_ulang_tahun");
++            if (all == null) return out;
++            int d = day.get(java.util.Calendar.DAY_OF_MONTH), m = day.get(java.util.Calendar.MONTH) + 1;
++            for (int i = 0; i < all.length(); i++) {
++                org.json.JSONArray one = all.getJSONArray(i);
++                int[] dm = dayMonth(one.getString(1));
++                if (dm != null && dm[0] == d && dm[1] == m) out.add(one.getString(0));
++            }
++        } catch (Exception ignored) {
++        }
++        return out;
++    }
++
++    private static final String[][] MONTHS = {
++            {"jan"}, {"feb", "peb"}, {"mar"}, {"apr"}, {"mei", "may"}, {"jun"},
++            {"jul"}, {"agu", "aug", "ags"}, {"sep"}, {"okt", "oct"}, {"nov", "nop"}, {"des", "dec"}};
++
++    /** "9 Desember", "9 Des 1990", "09-12", "9/12/1990" (hari dulu): {hari, bulan}, atau null. */
++    static int[] dayMonth(String s) {
++        if (s == null) return null;
++        s = s.trim().toLowerCase(Locale.ROOT);
++        Matcher m = Pattern.compile("^(\\d{1,2})\\s*[-/. ]\\s*(\\d{1,2})(?:\\s*[-/. ]\\s*\\d{2,4})?$").matcher(s);
++        int d, mo = 0;
++        if (m.find()) {
++            d = Integer.parseInt(m.group(1));
++            mo = Integer.parseInt(m.group(2));
++        } else {
++            m = Pattern.compile("^(\\d{1,2})\\s+([a-z]+)").matcher(s);
++            if (!m.find()) return null;
++            d = Integer.parseInt(m.group(1));
++            for (int i = 0; i < 12 && mo == 0; i++) {
++                for (String p : MONTHS[i]) if (m.group(2).startsWith(p)) mo = i + 1;
++            }
++        }
++        return d >= 1 && d <= 31 && mo >= 1 && mo <= 12 ? new int[]{d, mo} : null;
 +    }
 +
 +    private static String key(String s) {
@@ -2965,6 +3097,183 @@ index 0000000..dc73679
 +
 +    private static SharedPreferences prefs(Context ctx) {
 +        return ctx.getSharedPreferences("remote_settings", Context.MODE_PRIVATE);
++    }
++}
+diff --git a/launcher/app/src/main/java/com/gathin/tvhome/ShuffleBag.java b/launcher/app/src/main/java/com/gathin/tvhome/ShuffleBag.java
+new file mode 100644
+index 0000000..b9e5c47
+--- /dev/null
++++ b/launcher/app/src/main/java/com/gathin/tvhome/ShuffleBag.java
+@@ -0,0 +1,62 @@
++package com.gathin.tvhome;
++
++import android.content.Context;
++import android.content.SharedPreferences;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++import java.util.Random;
++
++/**
++ * Urutan foto acak yang adil: tiap putaran semua foto dikocok sekali, lalu ditampilkan satu per satu
++ * sampai habis, jadi tiap foto muncul tepat sekali per putaran. Foto terakhir satu putaran tidak
++ * menjadi foto pertama putaran berikutnya. Posisinya disimpan, jadi Home dan screensaver berbagi
++ * putaran yang sama dan tidak mengulang dari awal saat aplikasi dimulai ulang.
++ */
++final class ShuffleBag {
++
++    private static final Random RANDOM = new Random();
++
++    private ShuffleBag() {
++    }
++
++    /** Indeks foto berikutnya untuk daftar berukuran n. */
++    static synchronized int next(Context ctx, int n) {
++        if (n <= 1) return 0;
++        SharedPreferences p = ctx.getSharedPreferences("shuffle_bag", Context.MODE_PRIVATE);
++        List<Integer> order = parse(p.getString("order", ""));
++        int pos = p.getInt("pos", 0);
++        if (order.size() != n || pos >= n) {
++            int last = order.size() == n && pos > 0 ? order.get(pos - 1) : -1;
++            order = new ArrayList<>(n);
++            for (int i = 0; i < n; i++) order.add(i);
++            Collections.shuffle(order, RANDOM);
++            if (order.get(0) == last) Collections.swap(order, 0, 1 + RANDOM.nextInt(n - 1));
++            pos = 0;
++        }
++        int pick = order.get(pos);
++        p.edit().putString("order", join(order)).putInt("pos", pos + 1).apply();
++        return pick;
++    }
++
++    private static List<Integer> parse(String s) {
++        List<Integer> out = new ArrayList<>();
++        if (s.isEmpty()) return out;
++        try {
++            for (String part : s.split(",")) out.add(Integer.parseInt(part));
++        } catch (NumberFormatException e) {
++            out.clear();
++        }
++        return out;
++    }
++
++    private static String join(List<Integer> list) {
++        StringBuilder b = new StringBuilder();
++        for (int i : list) {
++            if (b.length() > 0) b.append(',');
++            b.append(i);
++        }
++        return b.toString();
++    }
++}
+diff --git a/launcher/app/src/main/java/com/gathin/tvhome/TickerView.java b/launcher/app/src/main/java/com/gathin/tvhome/TickerView.java
+new file mode 100644
+index 0000000..0b97820
+--- /dev/null
++++ b/launcher/app/src/main/java/com/gathin/tvhome/TickerView.java
+@@ -0,0 +1,103 @@
++package com.gathin.tvhome;
++
++import android.animation.ValueAnimator;
++import android.content.Context;
++import android.graphics.Canvas;
++import android.graphics.Paint;
++import android.graphics.Typeface;
++import android.view.View;
++import android.view.animation.LinearInterpolator;
++
++/**
++ * Teks berjalan satu baris (pengumuman dan ucapan ulang tahun dari Sheet pengaturan). Digambar
++ * langsung ke kanvas: satu View, tanpa tata letak ulang tiap frame. Berhenti sendiri saat tidak
++ * tampil di layar.
++ */
++final class TickerView extends View {
++
++    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
++    private final float speedPx;
++    private String text = "";
++    private float textW, x;
++    private ValueAnimator anim;
++
++    TickerView(Context c, Typeface font, float sizePx, int color, int background, float speedPxPerSec) {
++        super(c);
++        paint.setTypeface(font);
++        paint.setFontVariationSettings("'wght' 400");
++        paint.setTextSize(sizePx);
++        paint.setColor(color);
++        speedPx = speedPxPerSec;
++        setBackgroundColor(background);
++        setVisibility(GONE);
++    }
++
++    /** Teks baru (kosong: sembunyi). Teks yang sama tidak mengulang dari awal. */
++    void show(String s) {
++        s = s == null ? "" : s.trim();
++        if (s.equals(text)) return;
++        text = s;
++        textW = paint.measureText(text);
++        stop();
++        if (text.isEmpty()) {
++            setVisibility(GONE);
++            return;
++        }
++        setVisibility(VISIBLE);
++        post(this::start);
++    }
++
++    boolean showing() {
++        return !text.isEmpty();
++    }
++
++    private void start() {
++        stop();
++        int w = getWidth();
++        if (text.isEmpty() || w == 0 || getWindowVisibility() != VISIBLE) return;
++        float from = w, to = -textW;
++        anim = ValueAnimator.ofFloat(from, to);
++        anim.setDuration((long) ((from - to) / speedPx * 1000f));
++        anim.setInterpolator(new LinearInterpolator());
++        anim.setRepeatCount(ValueAnimator.INFINITE);
++        anim.addUpdateListener(a -> {
++            x = (float) a.getAnimatedValue();
++            invalidate();
++        });
++        anim.start();
++    }
++
++    private void stop() {
++        if (anim != null) {
++            anim.cancel();
++            anim = null;
++        }
++    }
++
++    @Override
++    protected void onSizeChanged(int w, int h, int ow, int oh) {
++        super.onSizeChanged(w, h, ow, oh);
++        if (w != ow) post(this::start);
++    }
++
++    @Override
++    protected void onWindowVisibilityChanged(int visibility) {
++        super.onWindowVisibilityChanged(visibility);
++        if (visibility == VISIBLE) post(this::start);
++        else stop();
++    }
++
++    @Override
++    protected void onDetachedFromWindow() {
++        stop();
++        super.onDetachedFromWindow();
++    }
++
++    @Override
++    protected void onDraw(Canvas canvas) {
++        if (text.isEmpty()) return;
++        Paint.FontMetrics fm = paint.getFontMetrics();
++        float baseline = getHeight() / 2f - (fm.ascent + fm.descent) / 2f;
++        canvas.drawText(text, x, baseline, paint);
 +    }
 +}
 diff --git a/launcher/app/src/main/res/layout/activity_main.xml b/launcher/app/src/main/res/layout/activity_main.xml
