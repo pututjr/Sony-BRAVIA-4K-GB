@@ -123,6 +123,9 @@ if (Test-Path "$walls\*.jpg") {
     Tv "rm -f $files/wallpapers/CREDITS.md" | Out-Null
     $keys += '"places": false'
     $keys += '"wallpaper_minutes": 1'
+    # Ikon aplikasi kecil (8 per baris) dan tanpa baris tambahan di bawah dock, supaya foto terlihat.
+    $keys += '"columns": 8'
+    $keys += '"rows_below_dock": 0'
     Write-Host "   $((Get-ChildItem "$walls\*.jpg").Count) foto masjid dan alam, berganti acak tiap menit"
 }
 if ($DriveFolder) {

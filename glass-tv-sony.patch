@@ -1996,7 +1996,7 @@ index 0000000..7c1f1f0
 +    }
 +}
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
-index 3cd391e..bf7c068 100644
+index 3cd391e..4085cee 100644
 --- a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
 @@ -128,6 +128,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
@@ -2010,7 +2010,7 @@ index 3cd391e..bf7c068 100644
      private boolean shamsi;
      private String vpnApp;
      private SpringAnimation springX, springY;
-@@ -181,6 +185,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -181,6 +185,20 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      /** Pictures of places are on (see PlaceWallpapers); they are dimmed behind the tiles. */
      private boolean placesMode;
      private volatile boolean placesRefreshRunning;
@@ -2023,10 +2023,15 @@ index 3cd391e..bf7c068 100644
 +    private boolean dimWall() {
 +        return placesMode || driveMode;
 +    }
++
++    /** Layout A: foto hanya sedikit digelapkan; bayangan di atas (scrim) menjaga jam tetap terbaca. */
++    private int wallDim() {
++        return prayerCards != null ? 0xFFD6D6D6 : 0xFF7A7A7A;
++    }
      /** Refreshes the network pill when the connection changes: at boot Wi-Fi often connects after Home is shown. */
      private final ConnectivityManager.NetworkCallback networkCallback = new ConnectivityManager.NetworkCallback() {
          @Override
-@@ -233,12 +246,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -233,12 +251,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
              updateShamsiDate();
              updateWifiLabel();
              refreshPlacesIfDue();
@@ -2041,7 +2046,7 @@ index 3cd391e..bf7c068 100644
          super.onCreate(savedInstanceState);
          setContentView(R.layout.activity_main);
          density = getResources().getDisplayMetrics().density;
-@@ -267,6 +281,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -267,6 +286,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          // Places only, when they are on: never the theme's own pictures, even before the first
          // week's places have arrived.
          if (placesMode) wallpapers = PlaceWallpapers.list(this);
@@ -2057,7 +2062,7 @@ index 3cd391e..bf7c068 100644
          if (!wallpapers.isEmpty()) showNextWallpaper(false);
          else if (cfg.wallpaper != null && !placesMode) setWallpaper(decodeWallpaper(cfg.wallpaper), false);
          glass = findViewById(R.id.glass);
-@@ -293,6 +316,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -293,6 +321,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          if (!cfg.showNetworkPill) btnWifi.setVisibility(View.GONE);
          shamsiDate = findViewById(R.id.shamsiDate);
          shamsi = cfg.shamsiDate;
@@ -2070,7 +2075,7 @@ index 3cd391e..bf7c068 100644
          if (shamsi) {
              shamsiDate.setVisibility(View.VISIBLE);
              TextView date = findViewById(R.id.date);
-@@ -514,9 +543,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -514,9 +548,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
              wallView = new android.widget.ImageView(this);
              wallView.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
              // Photos are bright: dim them so the clock, names and tiles stay readable.
@@ -2078,17 +2083,17 @@ index 3cd391e..bf7c068 100644
              root.addView(wallView, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
          }
 +        // Set every time: the Drive pictures can take over from the theme's own while Home is open.
-+        if (dimWall()) wallView.setColorFilter(0xFF7A7A7A, android.graphics.PorterDuff.Mode.MULTIPLY);
++        if (dimWall()) wallView.setColorFilter(wallDim(), android.graphics.PorterDuff.Mode.MULTIPLY);
 +        else wallView.clearColorFilter();
          android.graphics.Bitmap old = wallBitmap;
          wallBitmap = bmp;
          if (fade && old != null && !reducedMotion) {
-@@ -550,13 +581,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -550,13 +586,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      /** Hands the picture now on screen to the glass, which blurs it once, off the main thread. */
      private void blurBackdrop(android.graphics.Bitmap bmp) {
          android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
 -        Backdrop.update(bmp, dm.widthPixels, dm.heightPixels, placesMode ? 0xFF7A7A7A : 0, wallDecoder, handler);
-+        Backdrop.update(bmp, dm.widthPixels, dm.heightPixels, dimWall() ? 0xFF7A7A7A : 0, wallDecoder, handler);
++        Backdrop.update(bmp, dm.widthPixels, dm.heightPixels, dimWall() ? wallDim() : 0, wallDecoder, handler);
      }
  
 -    /** Shows the next picture from the wallpapers folder; the position survives restarts. */
@@ -2102,16 +2107,16 @@ index 3cd391e..bf7c068 100644
          prefs.edit().putInt("index", next).apply();
          wallShownAt = android.os.SystemClock.elapsedRealtime();
          final File file = wallpapers.get(next);
-@@ -572,7 +605,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -572,7 +610,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
              // not wait for its blur: Home is held for it, and the glass catches up a moment later.
              android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
              android.graphics.Bitmap blur = firstPicture ? null
 -                    : Backdrop.blur(bmp, dm.widthPixels, dm.heightPixels, placesMode ? 0xFF7A7A7A : 0);
-+                    : Backdrop.blur(bmp, dm.widthPixels, dm.heightPixels, dimWall() ? 0xFF7A7A7A : 0);
++                    : Backdrop.blur(bmp, dm.widthPixels, dm.heightPixels, dimWall() ? wallDim() : 0);
              handler.post(() -> {
                  if (isDestroyed()) return;
                  setWallpaper(bmp, fade, blur);
-@@ -591,7 +624,27 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -591,7 +629,27 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      };
  
      /** Fetches the week's places in the background, then switches the rotation to them. */
@@ -2139,7 +2144,7 @@ index 3cd391e..bf7c068 100644
          if (!placesMode || placesRefreshRunning || !PlaceWallpapers.due(this)) return;
          placesRefreshRunning = true;
          new Thread(() -> {
-@@ -672,7 +725,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -672,7 +730,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          updateWifiLabel();
          updateInputsButton();
          startWallpaperRotation();
@@ -2148,7 +2153,7 @@ index 3cd391e..bf7c068 100644
          handler.removeCallbacks(cacheClean);
          handler.postDelayed(cacheClean, CacheCleaner.IDLE_MS);
          hiddenSinceResume = false;
-@@ -877,10 +930,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -877,10 +935,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          // The place the picture is of, when there is one; the app's own name is the fallback for
          // the user's own wallpapers, which carry no title.
          final String label = placeName != null ? placeName : adapter.labelAt(position);
@@ -2163,7 +2168,7 @@ index 3cd391e..bf7c068 100644
          float y = heroBottom - heroShelf.getHeight();
          boolean changed = !label.contentEquals(heroName.getText());
  
-@@ -985,7 +1040,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -985,7 +1045,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
  
      /** The shelf's two lines. An empty description takes no room, so the title keeps its place. */
      private void setHeroText(String title, String where, String desc) {
@@ -2173,7 +2178,7 @@ index 3cd391e..bf7c068 100644
          heroName.setText(title);
          heroWhere.setText(where);
          heroWhere.setVisibility(where.isEmpty() ? View.GONE : View.VISIBLE);
-@@ -1042,7 +1098,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1042,7 +1103,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
       * changes, so the words and the picture never disagree.
       */
      private void setPlace(File picture) {
@@ -2183,13 +2188,24 @@ index 3cd391e..bf7c068 100644
          String title = about != null ? titleCase(about[0]) : null;
          String overview = about != null ? about[1] : "";
          String country = about != null && about.length > 2 ? about[2] : "";
-@@ -1458,8 +1515,107 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1234,7 +1296,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     private void showAmbient(int color) {
+         if (!ambientShown) {
+             setAmbient(color);
+-            ambient.animate().alpha(1f).setDuration(reducedMotion ? 160 : 600)
++            ambient.animate().alpha(prayerCards != null ? 0.25f : 1f).setDuration(reducedMotion ? 160 : 600)
+                     .setUpdateListener(a -> syncGlassGlow()).start();
+             ambientShown = true;
+         } else if (color != ambientColor) {
+@@ -1458,8 +1520,121 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
  
      // ---- top bar ---------------------------------------------------------------------------------
  
 +    // ---- layout A: jadwal sholat di Home ------------------------------------------------------
 +
 +    private static final int CARD_GOLD = 0xFFF2CD7A;
++    /** Menit sebelum waktu sholat saat jadwal mulai tampil di Home. */
++    private static final int PRAYER_SHOW_MIN = 30;
 +
 +    /** Jam lebih besar, hari + pasaran + tanggal Hijriah di atas tanggal, dan lima kartu waktu sholat. */
 +    private void setupPrayerHeader() {
@@ -2210,11 +2226,12 @@ index 3cd391e..bf7c068 100644
 +            LinearLayout card = new LinearLayout(this);
 +            card.setOrientation(LinearLayout.VERTICAL);
 +            card.setGravity(android.view.Gravity.CENTER);
-+            card.setPadding(0, (int) (9 * density), 0, (int) (10 * density));
++            card.setMinimumWidth((int) (78 * density));
++            card.setPadding((int) (14 * density), (int) (6 * density), (int) (14 * density), (int) (7 * density));
 +            TextView name = new TextView(this);
 +            name.setTypeface(font);
 +            name.setFontVariationSettings("'wght' 500");
-+            name.setTextSize(13f);
++            name.setTextSize(10f);
 +            name.setLetterSpacing(0.14f);
 +            name.setAllCaps(true);
 +            name.setIncludeFontPadding(false);
@@ -2223,27 +2240,33 @@ index 3cd391e..bf7c068 100644
 +            TextView time = new TextView(this);
 +            time.setTypeface(font);
 +            time.setFontVariationSettings("'wght' 300");
-+            time.setTextSize(30f);
++            time.setTextSize(19f);
 +            time.setIncludeFontPadding(false);
-+            time.setPadding(0, (int) (5 * density), 0, 0);
++            time.setPadding(0, (int) (3 * density), 0, 0);
 +            time.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
 +            card.addView(name);
 +            card.addView(time);
-+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-+            lp.setMarginStart(i == 0 ? 0 : (int) (12 * density));
++            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++            lp.setMarginStart(i == 0 ? 0 : (int) (8 * density));
 +            prayerCards.addView(card, lp);
 +        }
 +        FrameLayout root = findViewById(R.id.root);
-+        FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 +        flp.leftMargin = pad;
-+        flp.rightMargin = pad;
 +        root.addView(prayerCards, root.indexOfChild(heroShelf) + 1, flp);
++        // Bayangan lembut di atas foto, hanya di belakang jam dan jadwal; sisa foto tetap terang.
++        View scrim = new View(this);
++        scrim.setBackground(new android.graphics.drawable.GradientDrawable(
++                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
++                new int[]{0x8C000000, 0x40000000, 0x00000000}));
++        FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
++                (int) (getResources().getDisplayMetrics().heightPixels * 0.42f));
++        root.addView(scrim, wallView != null ? root.indexOfChild(wallView) + 1 : 0, slp);
 +        // Tepat di bawah baris "Maghrib 17:41 · 2 j lagi".
 +        View header = (View) prayerLine.getParent();
 +        header.addOnLayoutChangeListener((v, l, t, rr, b, ol, ot, orr, ob) -> {
 +            View column = (View) v.getParent();
-+            prayerCards.setY(column.getTop() + column.getPaddingTop() + v.getTop() + prayerLine.getBottom() + 16 * density);
-+            prayerCards.setAlpha(1f);
++            prayerCards.setY(column.getTop() + column.getPaddingTop() + v.getTop() + prayerLine.getBottom() + 12 * density);
 +        });
 +        updatePrayerCards();
 +    }
@@ -2256,16 +2279,21 @@ index 3cd391e..bf7c068 100644
 +        int[] t = PrayerTimes.forDay(now, prayerCfg.prayerLat, prayerCfg.prayerLng, prayerCfg.prayerIhtiyat);
 +        int cur = now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE);
 +        int next = PrayerTimes.nextIndex(t, cur);
++        // Standby: jadwal hanya tampil 30 menit sebelum waktu sholat sampai adzan; selebihnya Home
++        // cukup foto, jam, dan tanggal.
++        boolean show = next >= 0 && t[next] - cur <= PRAYER_SHOW_MIN && t[next] - cur >= 0;
++        prayerCards.animate().alpha(show ? 1f : 0f).setDuration(600).start();
++        prayerLine.animate().alpha(show ? 1f : 0f).setDuration(600).start();
 +        if (next < 0) next = 0;   // setelah Isya: Subuh besok
 +        for (int i = 0; i < 5; i++) {
 +            LinearLayout card = (LinearLayout) prayerCards.getChildAt(i);
 +            boolean on = i == next;
 +            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-+            bg.setCornerRadius(16 * density);
++            bg.setCornerRadius(12 * density);
 +            if (on) {
 +                bg.setColor(CARD_GOLD);
 +            } else {
-+                bg.setColor(0x33000000);
++                bg.setColor(0x59000000);
 +                bg.setStroke(Math.max(1, (int) density), 0x40FFFFFF);
 +            }
 +            card.setBackground(bg);
